@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v3';
+const VERSION = 'dz-v4';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
@@ -20,9 +20,10 @@ self.addEventListener('activate', (e) => {
 
 // Erst Netz (damit Updates ankommen), ohne Netz aus dem Cache.
 self.addEventListener('fetch', (e) => {
-  if (e.request.method !== 'GET') return;
+  if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
   e.respondWith(
-    fetch(e.request)
+    // cache: 'no-cache' fragt immer beim Server nach, damit Updates sofort ankommen.
+    fetch(e.request.url, { cache: 'no-cache' })
       .then((res) => {
         const copy = res.clone();
         caches.open(VERSION).then((c) => c.put(e.request, copy));
