@@ -321,7 +321,6 @@ function renderGame() {
       <div class="mods">
         <button class="mod" data-action="mod" data-v="2" aria-pressed="${ui.mod === 2}">Double</button>
         <button class="mod" data-action="mod" data-v="3" aria-pressed="${ui.mod === 3}">Triple</button>
-        <span class="hint">Single = einfach Zahl tippen. Double oder Triple gilt nur für den nächsten Dart.</span>
       </div>
       <div class="numbers mod-${ui.mod}">${nums}</div>
       <div class="extras">

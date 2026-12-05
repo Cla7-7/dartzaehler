@@ -270,3 +270,17 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
   .key { min-height: 52px; font-size: 22px; }
   .seg button { min-width: 90px; }
 }
+
+/* ---------- Große Tasten: kompakte Spielerkarten (Name links, Rest rechts) ---------- */
+.players { gap: 10px; }
+.pcard { display: grid; grid-template-columns: minmax(0, 1fr) auto; column-gap: 12px; row-gap: 6px; padding: 10px 16px; align-items: center; }
+.pcard.active { padding: 8px 14px; }
+.pcard .head { grid-column: 1; grid-row: 1; flex-direction: column; align-items: flex-start; gap: 0; }
+.pcard .rest { grid-column: 2; grid-row: 1 / span 2; font-size: clamp(52px, 6vw, 72px); }
+.pcard .info { grid-column: 1; grid-row: 2; font-size: 14px; }
+.pcard .slots { grid-column: 1; grid-row: 2; gap: 6px; }
+.pcard .slot { min-height: 40px; font-size: 18px; }
+.pcard .checkout { grid-column: 1 / span 2; font-size: 16px; }
+.mod { width: auto; flex: 1; min-height: 70px; font-size: 26px; }
+.numbers .key { font-size: clamp(36px, 5vw, 60px); }
+.extras .key { font-size: clamp(20px, 2.4vw, 28px); }
