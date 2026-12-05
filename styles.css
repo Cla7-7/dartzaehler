@@ -29,9 +29,17 @@ body {
   touch-action: manipulation;
 }
 
+/* Abstände zum Displayrand: Statusleiste oben, abgerundete Ecken unten und seitlich. */
+:root {
+  --pad-top: calc(env(safe-area-inset-top, 0px) + 18px);
+  --pad-bottom: calc(env(safe-area-inset-bottom, 0px) + 22px);
+  --pad-left: calc(env(safe-area-inset-left, 0px) + 28px);
+  --pad-right: calc(env(safe-area-inset-right, 0px) + 28px);
+}
+
 #app {
   min-height: 100%;
-  padding: max(16px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) max(16px, env(safe-area-inset-bottom)) max(20px, env(safe-area-inset-left));
+  padding: var(--pad-top) var(--pad-right) var(--pad-bottom) var(--pad-left);
 }
 
 button {
@@ -140,8 +148,8 @@ h1, h2, h3 { margin: 0; }
 
 /* ---------- Spielbildschirm ---------- */
 .game {
-  height: calc(100vh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
-  height: calc(100dvh - max(16px, env(safe-area-inset-top)) - max(16px, env(safe-area-inset-bottom)));
+  height: calc(100vh - var(--pad-top) - var(--pad-bottom));
+  height: calc(100dvh - var(--pad-top) - var(--pad-bottom));
   display: flex; flex-direction: column; gap: 14px;
 }
 .topbar { display: flex; align-items: center; gap: 10px; }
