@@ -1,0 +1,587 @@
+// Oberfläche des Dartzählers. Alle Bildschirme werden aus dem Zustand neu
+// gezeichnet; Klicks laufen über data-action-Attribute.
+
+import {
+  replay, dartLabel, isValidDart, visitEndInfo, gameStats,
+  profileAverage, checkoutRate, rotatePlayers, BULL,
+} from './logic.js';
+import { checkoutText } from './checkout.js';
+import * as store from './storage.js';
+
+const app = document.getElementById('app');
+const toastEl = document.getElementById('toast');
+
+const settings = store.loadSettings();
+
+const ui = {
+  screen: 'setup', // setup | game | players
+  mod: 1, // 1 = Single, 2 = Double, 3 = Triple (gilt nur für den nächsten Dart)
+  editIndex: null, // Index des Darts, der gerade geändert wird
+  dialog: null, // history | abort | null
+  setup: {
+    startScore: settings.startScore,
+    doubleOut: settings.doubleOut,
+    players: restoreLastPlayers(settings.lastPlayers || []),
+  },
+  renameId: null,
+  deleteId: null,
+  message: null, // { text, kind } auf der Spieler-Seite
+};
+
+let game = store.loadGame();
+if (game && !game.committed) ui.screen = 'game';
+else game = null;
+
+function restoreLastPlayers(list) {
+  const profiles = store.loadProfiles();
+  return list
+    .filter((p) => !p.profileId || profiles.some((x) => x.id === p.profileId))
+    .map((p) => {
+      const prof = p.profileId && profiles.find((x) => x.id === p.profileId);
+      return { name: prof ? prof.name : p.name, profileId: p.profileId || null };
+    })
+    .slice(0, 4);
+}
+
+// ---------- Hilfsfunktionen ----------
+
+function esc(s) {
+  return String(s).replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+function fmt1(x) {
+  return x.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+let toastTimer = null;
+function showToast(text, kind) {
+  toastEl.textContent = text;
+  toastEl.className = 'toast' + (kind ? ' ' + kind : '');
+  toastEl.hidden = false;
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { toastEl.hidden = true; }, 1400);
+}
+
+function hideToast() {
+  clearTimeout(toastTimer);
+  toastEl.hidden = true;
+}
+
+function persistGame() {
+  store.saveGame(game);
+}
+
+function locateDart(state, index) {
+  for (let pi = 0; pi < state.players.length; pi++) {
+    const visits = state.players[pi].visits;
+    for (let vi = 0; vi < visits.length; vi++) {
+      const pos = visits[vi].darts.indexOf(index);
+      if (pos !== -1) return { player: pi, visit: vi, pos };
+    }
+  }
+  if (state.currentVisit) {
+    const pos = state.currentVisit.darts.indexOf(index);
+    if (pos !== -1) return { player: state.current, visit: state.players[state.current].visits.length, pos };
+  }
+  return null;
+}
+
+// ---------- Spielablauf ----------
+
+function startGame(players) {
+  game = {
+    startScore: ui.setup.startScore,
+    doubleOut: ui.setup.doubleOut,
+    players: players.map((p) => ({ name: p.name, profileId: p.profileId || null })),
+    darts: [],
+    startedAt: new Date().toISOString(),
+    committed: false,
+  };
+  ui.mod = 1;
+  ui.editIndex = null;
+  ui.dialog = null;
+  ui.screen = 'game';
+  store.saveSettings({
+    startScore: ui.setup.startScore,
+    doubleOut: ui.setup.doubleOut,
+    lastPlayers: game.players,
+  });
+  persistGame();
+  render();
+}
+
+function enterDart(seg, forcedMult) {
+  let mult = forcedMult ?? (seg === 0 ? 1 : ui.mod);
+  if (seg === BULL && mult === 3) return;
+  const dart = { seg, mult };
+  if (!isValidDart(dart)) return;
+
+  if (ui.editIndex !== null) {
+    game.darts[ui.editIndex] = dart;
+    ui.editIndex = null;
+    ui.mod = 1;
+    const after = replay(game);
+    if (after.finished) game.darts = game.darts.slice(0, after.usedDarts);
+    persistGame();
+    render();
+    return;
+  }
+
+  const before = replay(game);
+  if (before.finished) return;
+  game.darts.push(dart);
+  ui.mod = 1;
+  const after = replay(game);
+  persistGame();
+
+  const info = visitEndInfo(before, after);
+  if (after.finished) hideToast();
+  else if (info) {
+    if (info.bust) showToast(`${info.name}: Bust`, 'bust');
+    else showToast(`${info.name}: ${info.total}`);
+  }
+  render();
+}
+
+function undo() {
+  if (ui.editIndex !== null) { ui.editIndex = null; render(); return; }
+  if (!game.darts.length) return;
+  game.darts.pop();
+  ui.mod = 1;
+  persistGame();
+  render();
+}
+
+function finishAndCommit() {
+  const state = replay(game);
+  if (state.finished && !game.committed) {
+    store.commitGameStats(gameStats(state));
+    game.committed = true;
+  }
+}
+
+function playAgain() {
+  finishAndCommit();
+  const next = rotatePlayers(game.players);
+  ui.setup.startScore = game.startScore;
+  ui.setup.doubleOut = game.doubleOut;
+  startGame(next);
+}
+
+function newGame() {
+  finishAndCommit();
+  ui.setup.players = game.players.map((p) => ({ ...p }));
+  game = null;
+  store.saveGame(null);
+  ui.screen = 'setup';
+  ui.dialog = null;
+  render();
+}
+
+function abortGame() {
+  ui.setup.players = game.players.map((p) => ({ ...p }));
+  game = null;
+  store.saveGame(null);
+  ui.screen = 'setup';
+  ui.dialog = null;
+  ui.editIndex = null;
+  render();
+}
+
+// ---------- Darstellung ----------
+
+function render() {
+  if (ui.screen !== 'game') hideToast();
+  if (ui.screen === 'game' && game) app.innerHTML = renderGame();
+  else if (ui.screen === 'players') app.innerHTML = renderPlayers();
+  else app.innerHTML = renderSetup();
+}
+
+function renderSetup() {
+  const s = ui.setup;
+  const profiles = store.loadProfiles();
+  const chosenIds = new Set(s.players.map((p) => p.profileId).filter(Boolean));
+  const available = profiles.filter((p) => !chosenIds.has(p.id));
+  const full = s.players.length >= 4;
+  const savedGame = store.loadGame();
+  const canResume = savedGame && !savedGame.committed;
+
+  const list = s.players.length
+    ? `<ul class="player-list">${s.players.map((p, i) => `
+        <li>
+          <span class="pos">${i + 1}.</span>
+          <span class="name">${esc(p.name)} ${p.profileId ? '' : '<span class="tag">Gast</span>'}</span>
+          <button class="icon-btn" data-action="move-up" data-i="${i}" aria-label="Nach oben" ${i === 0 ? 'disabled' : ''}>↑</button>
+          <button class="icon-btn" data-action="move-down" data-i="${i}" aria-label="Nach unten" ${i === s.players.length - 1 ? 'disabled' : ''}>↓</button>
+          <button class="icon-btn" data-action="remove-player" data-i="${i}" aria-label="Entfernen">×</button>
+        </li>`).join('')}</ul>`
+    : '<p class="muted">Noch keine Spieler. Wähle unten ein Profil oder füge einen Gast hinzu.</p>';
+
+  return `
+  <div class="setup">
+    <div class="setup-header">
+      <h1>Dartzähler</h1>
+      <span class="spacer"></span>
+      <button class="btn" data-action="goto-players">Spieler &amp; Statistik</button>
+    </div>
+    ${canResume ? `<div class="panel row"><span>Es gibt ein laufendes Spiel.</span><span class="spacer"></span><button class="btn primary" data-action="resume">Spiel fortsetzen</button></div>` : ''}
+    <div class="setup-grid">
+      <section class="panel stack">
+        <div class="stack" style="gap:8px">
+          <span class="label">Spiel</span>
+          <div class="seg" role="group" aria-label="Startpunkte">
+            <button data-action="set-score" data-v="501" aria-pressed="${s.startScore === 501}">501</button>
+            <button data-action="set-score" data-v="301" aria-pressed="${s.startScore === 301}">301</button>
+          </div>
+        </div>
+        <div class="stack" style="gap:8px">
+          <span class="label">Finish</span>
+          <div class="seg" role="group" aria-label="Finish">
+            <button data-action="set-out" data-v="1" aria-pressed="${s.doubleOut}">Double-Out</button>
+            <button data-action="set-out" data-v="0" aria-pressed="${!s.doubleOut}">Single-Out</button>
+          </div>
+        </div>
+        <span class="spacer"></span>
+        <button class="btn primary start-btn" data-action="start" ${s.players.length ? '' : 'disabled'}>Spiel starten</button>
+      </section>
+      <section class="panel stack">
+        <div class="row"><span class="label">Spieler (${s.players.length}/4) · Reihenfolge = Wurfreihenfolge</span></div>
+        ${list}
+        ${available.length ? `
+          <div class="stack" style="gap:8px">
+            <span class="label">Profil hinzufügen</span>
+            <div class="chips">${available.map((p) => `<button class="chip" data-action="add-profile" data-id="${esc(p.id)}" ${full ? 'disabled' : ''}>+ ${esc(p.name)}</button>`).join('')}</div>
+          </div>` : ''}
+        <form class="stack" style="gap:8px" data-form="add-name">
+          <label class="label" for="new-name">Neuer Spieler</label>
+          <div class="row">
+            <input type="text" id="new-name" name="name" maxlength="20" placeholder="Name" autocomplete="off" ${full ? 'disabled' : ''} style="flex:1;min-width:160px">
+            <button class="btn" type="submit" name="kind" value="guest" ${full ? 'disabled' : ''}>Als Gast</button>
+            <button class="btn" type="submit" name="kind" value="profile" ${full ? 'disabled' : ''}>Als Profil speichern</button>
+          </div>
+          <span class="muted" style="font-size:14px">Für Profile werden Statistiken gespeichert, für Gäste nicht.</span>
+        </form>
+      </section>
+    </div>
+  </div>`;
+}
+
+function renderGame() {
+  const state = replay(game);
+  const n = game.players.length;
+  const editing = ui.editIndex !== null;
+  const editLoc = editing ? locateDart(state, ui.editIndex) : null;
+
+  const cards = state.players.map((p, i) => {
+    const active = i === state.current && !state.finished;
+    let body = '';
+    if (active) {
+      const vDarts = state.currentVisit ? state.currentVisit.darts : [];
+      const slots = [0, 1, 2].map((k) => {
+        const idx = vDarts[k];
+        if (idx === undefined) return '<button class="slot empty" disabled>·</button>';
+        return `<button class="slot ${ui.editIndex === idx ? 'editing' : ''}" data-action="edit-dart" data-i="${idx}" aria-label="Dart ${k + 1} ändern">${dartLabel(game.darts[idx])}</button>`;
+      }).join('');
+      const dartsLeft = 3 - vDarts.length;
+      const co = game.doubleOut && p.rest <= 170 ? checkoutText(p.rest, dartsLeft) : null;
+      body = `<div class="slots">${slots}</div>
+        ${co ? `<div class="checkout">Checkout: ${co}</div>` : ''}`;
+    } else {
+      const lv = p.lastVisit;
+      body = `<div class="info">${lv ? (lv.bust ? 'Letzte Aufnahme: <span class="bust-tag">Bust</span>' : `Letzte Aufnahme: <span class="num">${lv.total}</span>`) : 'Noch nicht geworfen'}</div>`;
+    }
+    return `<section class="pcard ${active ? 'active' : ''}" aria-label="${esc(p.name)}">
+      <div class="head"><span class="pname">${esc(p.name)}</span><span class="avg num">Ø ${fmt1(p.average)}</span></div>
+      <div class="rest num">${p.rest}</div>
+      ${body}
+    </section>`;
+  }).join('');
+
+  const nums = Array.from({ length: 20 }, (_, k) => k + 1)
+    .map((v) => `<button class="key" data-action="dart" data-seg="${v}">${v}</button>`).join('');
+
+  const editBanner = editing && editLoc ? `
+    <div class="edit-banner">
+      <span>Dart ändern: ${esc(state.players[editLoc.player].name)}, Aufnahme ${editLoc.visit + 1}, Dart ${editLoc.pos + 1} (bisher ${dartLabel(game.darts[ui.editIndex])}). Tippe den richtigen Wert.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="cancel-edit">Abbrechen</button>
+    </div>` : '';
+
+  return `
+  <div class="game">
+    <div class="topbar">
+      <h1>${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}</h1>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
+      <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
+    </div>
+    <div class="players" style="--n:${n}">${cards}</div>
+    ${editBanner}
+    <div class="keypad">
+      <div class="mods">
+        <button class="mod" data-action="mod" data-v="2" aria-pressed="${ui.mod === 2}">Double</button>
+        <button class="mod" data-action="mod" data-v="3" aria-pressed="${ui.mod === 3}">Triple</button>
+        <span class="hint">Single = einfach Zahl tippen. Double oder Triple gilt nur für den nächsten Dart.</span>
+      </div>
+      <div class="numbers mod-${ui.mod}">${nums}</div>
+      <div class="extras">
+        <button class="key" data-action="dart" data-seg="25" ${ui.mod === 3 ? 'disabled' : ''}>${ui.mod === 2 ? 'Bull 50' : '25'}</button>
+        <button class="key" data-action="bull" ${ui.mod === 3 ? 'disabled' : ''}>Bull 50</button>
+        <button class="key" data-action="miss">Kein Treffer</button>
+        <button class="key" data-action="undo" ${game.darts.length || editing ? '' : 'disabled'}>${editing ? 'Abbrechen' : 'Rückgängig'}</button>
+      </div>
+    </div>
+  </div>
+  ${state.finished ? renderResult(state) : ''}
+  ${ui.dialog === 'history' ? renderHistory(state) : ''}
+  ${ui.dialog === 'abort' ? renderAbort() : ''}`;
+}
+
+function renderResult(state) {
+  const w = state.players[state.winner];
+  const lastVisit = w.visits[w.visits.length - 1];
+  const stats = gameStats(state);
+  const rows = stats.map((g) => `<tr>
+      <td>${esc(g.name)}${g.won ? ' 🏆' : ''}</td>
+      <td class="num">${fmt1(g.average)}</td>
+      <td class="num">${g.darts}</td>
+      <td class="num">${g.highestVisit}</td>
+      <td class="num">${g.c180}</td>
+    </tr>`).join('');
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="res-title">
+    <div class="dialog">
+      <span class="label" id="res-title">Spiel gewonnen</span>
+      <div class="winner">${esc(w.name)}</div>
+      <div class="muted" style="font-size:18px">Checkout mit ${lastVisit.total} Punkten in ${w.dartsThrown} Darts</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Spieler</th><th>Ø 3 Darts</th><th>Darts</th><th>Höchste</th><th>180er</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="row">
+        <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
+        <span class="spacer"></span>
+        <button class="btn" data-action="new-game">Neues Spiel</button>
+        <button class="btn primary" data-action="play-again">Nochmal spielen</button>
+      </div>
+      <span class="muted" style="font-size:14px">Bei „Nochmal spielen“ beginnt ${esc(rotatePlayers(game.players)[0].name)}. Statistiken werden für Profile gespeichert.</span>
+    </div>
+  </div>`;
+}
+
+function renderHistory(state) {
+  const n = state.players.length;
+  const rounds = Math.max(...state.players.map((p) => p.visits.length + (state.currentVisit && state.players.indexOf(p) === state.current ? 1 : 0)), 0);
+  const visitCell = (p, pi, r) => {
+    let v = p.visits[r];
+    let open = false;
+    if (!v && state.currentVisit && pi === state.current && r === p.visits.length) { v = state.currentVisit; open = true; }
+    if (!v) return '<td></td>';
+    const chips = v.darts.map((idx) => `<button class="vchip" data-action="edit-dart" data-i="${idx}">${dartLabel(game.darts[idx])}</button>`).join('');
+    const total = open ? '' : `<span class="vtotal ${v.bust ? 'bust' : ''}">${v.bust ? 'Bust' : v.total}</span>`;
+    return `<td><span class="vchips">${chips}${total}</span></td>`;
+  };
+  let body = '';
+  for (let r = 0; r < rounds; r++) {
+    body += `<tr><td class="num">${r + 1}</td>${state.players.map((p, pi) => visitCell(p, pi, r)).join('')}</tr>`;
+  }
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="hist-title">
+    <div class="dialog">
+      <div class="row"><h2 id="hist-title">Verlauf</h2><span class="spacer"></span><button class="btn" data-action="close-dialog">Schließen</button></div>
+      <p class="muted" style="margin:0">Tippe auf einen Dart, um ihn zu ändern. Danach wird alles neu berechnet.</p>
+      <div class="table-wrap"><table class="history">
+        <thead><tr><th>#</th>${state.players.map((p) => `<th style="text-align:left">${esc(p.name)}</th>`).join('')}</tr></thead>
+        <tbody>${body}</tbody>
+      </table></div>
+    </div>
+  </div>`;
+}
+
+function renderAbort() {
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="abort-title">
+    <div class="dialog narrow">
+      <h2 id="abort-title">Spiel beenden?</h2>
+      <p class="muted" style="margin:0">Das laufende Spiel wird verworfen und nicht in die Statistik übernommen.</p>
+      <div class="row"><span class="spacer"></span>
+        <button class="btn" data-action="close-dialog">Weiterspielen</button>
+        <button class="btn primary" data-action="abort">Spiel beenden</button>
+      </div>
+    </div>
+  </div>`;
+}
+
+function renderPlayers() {
+  const profiles = store.loadProfiles();
+  const rows = profiles.map((p) => {
+    const s = p.stats;
+    const nameCell = ui.renameId === p.id
+      ? `<form class="row" data-form="rename" data-id="${esc(p.id)}" style="flex-wrap:nowrap"><input type="text" name="name" value="${esc(p.name)}" maxlength="20" style="min-height:40px;width:160px"><button class="btn small" type="submit">OK</button></form>`
+      : `<strong>${esc(p.name)}</strong>`;
+    const actions = ui.deleteId === p.id
+      ? `<span class="row" style="flex-wrap:nowrap;justify-content:flex-end"><span class="error">Wirklich löschen?</span><button class="btn small danger" data-action="confirm-delete" data-id="${esc(p.id)}">Löschen</button><button class="btn small" data-action="cancel-delete">Nein</button></span>`
+      : `<span class="row" style="flex-wrap:nowrap;justify-content:flex-end"><button class="btn small" data-action="rename" data-id="${esc(p.id)}">Umbenennen</button><button class="btn small danger" data-action="delete" data-id="${esc(p.id)}">Löschen</button></span>`;
+    return `<tr>
+      <td>${nameCell}</td>
+      <td class="num">${s.games}</td>
+      <td class="num">${s.wins}</td>
+      <td class="num">${fmt1(profileAverage(s))}</td>
+      <td class="num">${s.highestVisit}</td>
+      <td class="num">${s.c180}</td>
+      <td class="num">${s.c140}</td>
+      <td class="num">${s.c100}</td>
+      <td class="num">${s.highestFinish}</td>
+      <td class="num">${fmt1(checkoutRate(s))} %</td>
+      <td>${actions}</td>
+    </tr>`;
+  }).join('');
+
+  const msg = ui.message ? `<p class="${ui.message.kind}" style="margin:0">${esc(ui.message.text)}</p>` : '';
+
+  return `
+  <div class="page">
+    <div class="page-header">
+      <button class="btn" data-action="goto-setup">← Zurück</button>
+      <h1>Spieler &amp; Statistik</h1>
+    </div>
+    <section class="panel stack">
+      <form class="row" data-form="new-profile">
+        <label class="label" for="prof-name">Neues Profil</label>
+        <input type="text" id="prof-name" name="name" maxlength="20" placeholder="Name" autocomplete="off" style="flex:1;min-width:180px">
+        <button class="btn primary" type="submit">Anlegen</button>
+      </form>
+      ${profiles.length ? `<div class="table-wrap"><table>
+        <thead><tr><th>Name</th><th>Spiele</th><th>Siege</th><th>Ø</th><th>Höchste</th><th>180</th><th>140+</th><th>100+</th><th>High Finish</th><th>Checkout</th><th></th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>` : '<p class="muted" style="margin:0">Noch keine Profile angelegt.</p>'}
+    </section>
+    <section class="panel stack">
+      <h2 style="font-size:20px">Backup</h2>
+      <p class="muted" style="margin:0">Alle Daten liegen nur auf diesem iPad. Sichere sie ab und zu als Datei (z. B. in der Dateien-App oder iCloud Drive).</p>
+      <div class="row">
+        <button class="btn" data-action="export">Backup speichern</button>
+        <label class="btn" style="display:inline-flex;align-items:center">Backup laden<input type="file" accept="application/json,.json" data-input="import" hidden></label>
+      </div>
+      ${msg}
+    </section>
+  </div>`;
+}
+
+// ---------- Ereignisse ----------
+
+app.addEventListener('click', (e) => {
+  const el = e.target.closest('[data-action]');
+  if (!el || el.disabled) return;
+  const a = el.dataset.action;
+  const s = ui.setup;
+  const i = Number(el.dataset.i);
+
+  switch (a) {
+    // Startbildschirm
+    case 'set-score': s.startScore = Number(el.dataset.v); break;
+    case 'set-out': s.doubleOut = el.dataset.v === '1'; break;
+    case 'move-up': if (i > 0) [s.players[i - 1], s.players[i]] = [s.players[i], s.players[i - 1]]; break;
+    case 'move-down': if (i < s.players.length - 1) [s.players[i + 1], s.players[i]] = [s.players[i], s.players[i + 1]]; break;
+    case 'remove-player': s.players.splice(i, 1); break;
+    case 'add-profile': {
+      const p = store.loadProfiles().find((x) => x.id === el.dataset.id);
+      if (p && s.players.length < 4) s.players.push({ name: p.name, profileId: p.id });
+      break;
+    }
+    case 'start': if (s.players.length) { startGame(s.players); return; } break;
+    case 'resume': game = store.loadGame(); ui.screen = 'game'; break;
+    case 'goto-players': ui.screen = 'players'; ui.message = null; break;
+    case 'goto-setup': ui.screen = 'setup'; ui.renameId = null; ui.deleteId = null; break;
+
+    // Spiel
+    case 'mod': {
+      const v = Number(el.dataset.v);
+      ui.mod = ui.mod === v ? 1 : v;
+      break;
+    }
+    case 'dart': enterDart(Number(el.dataset.seg)); return;
+    case 'bull': enterDart(BULL, 2); return;
+    case 'miss': enterDart(0, 1); return;
+    case 'undo': undo(); return;
+    case 'edit-dart': ui.editIndex = i; ui.mod = 1; ui.dialog = null; break;
+    case 'cancel-edit': ui.editIndex = null; break;
+    case 'open-history': ui.dialog = 'history'; break;
+    case 'open-abort': ui.dialog = 'abort'; break;
+    case 'close-dialog': ui.dialog = null; break;
+    case 'abort': abortGame(); return;
+    case 'play-again': playAgain(); return;
+    case 'new-game': newGame(); return;
+
+    // Spieler-Seite
+    case 'rename': ui.renameId = el.dataset.id; ui.deleteId = null; break;
+    case 'delete': ui.deleteId = el.dataset.id; ui.renameId = null; break;
+    case 'cancel-delete': ui.deleteId = null; break;
+    case 'confirm-delete':
+      store.deleteProfile(el.dataset.id);
+      s.players = s.players.filter((p) => p.profileId !== el.dataset.id);
+      ui.deleteId = null;
+      break;
+    case 'export': exportBackup(); break;
+    default: return;
+  }
+  render();
+});
+
+app.addEventListener('submit', (e) => {
+  const form = e.target.closest('[data-form]');
+  if (!form) return;
+  e.preventDefault();
+  const name = (new FormData(form).get('name') || '').toString().trim();
+  const kind = form.dataset.form;
+
+  if (kind === 'add-name') {
+    if (!name || ui.setup.players.length >= 4) return;
+    const asProfile = e.submitter && e.submitter.value === 'profile';
+    if (asProfile) {
+      const p = store.createProfile(name);
+      ui.setup.players.push({ name: p.name, profileId: p.id });
+    } else {
+      ui.setup.players.push({ name, profileId: null });
+    }
+  } else if (kind === 'new-profile') {
+    if (!name) return;
+    store.createProfile(name);
+  } else if (kind === 'rename') {
+    if (!name) return;
+    store.renameProfile(form.dataset.id, name);
+    for (const p of ui.setup.players) if (p.profileId === form.dataset.id) p.name = name;
+    ui.renameId = null;
+  }
+  render();
+});
+
+app.addEventListener('change', async (e) => {
+  if (e.target.dataset.input !== 'import') return;
+  const file = e.target.files && e.target.files[0];
+  if (!file) return;
+  try {
+    const count = store.importData(await file.text());
+    ui.setup.players = restoreLastPlayers(ui.setup.players);
+    ui.message = { text: `Backup geladen: ${count} Profile.`, kind: 'ok' };
+  } catch (err) {
+    ui.message = { text: err.message, kind: 'error' };
+  }
+  render();
+});
+
+function exportBackup() {
+  const blob = new Blob([store.exportData()], { type: 'application/json' });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement('a');
+  a.href = url;
+  a.download = `dartzaehler-backup-${new Date().toISOString().slice(0, 10)}.json`;
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+  ui.message = { text: 'Backup-Datei wurde erstellt.', kind: 'ok' };
+}
+
+render();
+
+if ('serviceWorker' in navigator) {
+  navigator.serviceWorker.register('sw.js').catch(() => {});
+}

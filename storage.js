@@ -1,0 +1,110 @@
+// Speicherung lokal auf dem iPad (localStorage) und Backup als Datei.
+
+import { emptyProfileStats, addToProfileStats } from './logic.js';
+
+const KEY_PROFILES = 'dz.profiles';
+const KEY_GAME = 'dz.game';
+const KEY_SETTINGS = 'dz.settings';
+
+function read(key, fallback) {
+  try {
+    const raw = localStorage.getItem(key);
+    return raw ? JSON.parse(raw) : fallback;
+  } catch {
+    return fallback;
+  }
+}
+
+function write(key, value) {
+  if (value === null || value === undefined) localStorage.removeItem(key);
+  else localStorage.setItem(key, JSON.stringify(value));
+}
+
+export function loadProfiles() {
+  return read(KEY_PROFILES, []);
+}
+
+export function saveProfiles(profiles) {
+  write(KEY_PROFILES, profiles);
+}
+
+export function newId() {
+  return Date.now().toString(36) + Math.random().toString(36).slice(2, 7);
+}
+
+export function createProfile(name) {
+  const profiles = loadProfiles();
+  const p = { id: newId(), name: name.trim(), stats: emptyProfileStats(), createdAt: new Date().toISOString() };
+  profiles.push(p);
+  saveProfiles(profiles);
+  return p;
+}
+
+export function renameProfile(id, name) {
+  const profiles = loadProfiles();
+  const p = profiles.find((x) => x.id === id);
+  if (p) p.name = name.trim();
+  saveProfiles(profiles);
+}
+
+export function deleteProfile(id) {
+  saveProfiles(loadProfiles().filter((x) => x.id !== id));
+}
+
+/** Rechnet die Statistik eines beendeten Spiels in die Profile ein (Gäste werden übersprungen). */
+export function commitGameStats(stats) {
+  const profiles = loadProfiles();
+  for (const g of stats) {
+    if (!g.profileId) continue;
+    const p = profiles.find((x) => x.id === g.profileId);
+    if (p) p.stats = addToProfileStats(p.stats, g);
+  }
+  saveProfiles(profiles);
+}
+
+export function loadGame() {
+  return read(KEY_GAME, null);
+}
+
+export function saveGame(game) {
+  write(KEY_GAME, game);
+}
+
+export function loadSettings() {
+  return read(KEY_SETTINGS, { startScore: 501, doubleOut: true, lastPlayers: [] });
+}
+
+export function saveSettings(s) {
+  write(KEY_SETTINGS, s);
+}
+
+/** Alle Daten als JSON-Text für die Backup-Datei. */
+export function exportData() {
+  return JSON.stringify({
+    app: 'dartzaehler',
+    version: 1,
+    exportedAt: new Date().toISOString(),
+    profiles: loadProfiles(),
+  }, null, 2);
+}
+
+/**
+ * Liest eine Backup-Datei ein und ersetzt die Profile.
+ * Wirft einen Fehler mit verständlicher Meldung, wenn die Datei nicht passt.
+ */
+export function importData(text) {
+  let data;
+  try {
+    data = JSON.parse(text);
+  } catch {
+    throw new Error('Die Datei ist keine gültige Backup-Datei.');
+  }
+  if (!data || data.app !== 'dartzaehler' || !Array.isArray(data.profiles)) {
+    throw new Error('Die Datei ist keine Dartzähler-Backup-Datei.');
+  }
+  const profiles = data.profiles
+    .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
+    .map((p) => ({ ...p, stats: { ...emptyProfileStats(), ...(p.stats || {}) } }));
+  saveProfiles(profiles);
+  return profiles.length;
+}
