@@ -1,6 +1,7 @@
 // Speicherung lokal auf dem iPad (localStorage) und Backup als Datei.
 
 import { emptyProfileStats, addToProfileStats } from './logic.js';
+import { addToCutThroatProfileStats } from './cricket.js';
 
 const KEY_PROFILES = 'dz.profiles';
 const KEY_GAME = 'dz.game';
@@ -62,6 +63,17 @@ export function commitGameStats(stats) {
   saveProfiles(profiles);
 }
 
+/** Rechnet ein beendetes Cut-Throat-Spiel in die Profile ein (eigene Statistik, getrennt von 501/301). */
+export function commitCutThroatStats(stats) {
+  const profiles = loadProfiles();
+  for (const g of stats) {
+    if (!g.profileId) continue;
+    const p = profiles.find((x) => x.id === g.profileId);
+    if (p) p.stats = { ...p.stats, ct: addToCutThroatProfileStats(p.stats && p.stats.ct, g) };
+  }
+  saveProfiles(profiles);
+}
+
 export function loadGame() {
   return read(KEY_GAME, null);
 }
@@ -71,7 +83,7 @@ export function saveGame(game) {
 }
 
 export function loadSettings() {
-  return read(KEY_SETTINGS, { startScore: 501, doubleOut: true, lastPlayers: [] });
+  return { startScore: 501, doubleOut: true, mode: 'x01', lastPlayers: [], ...read(KEY_SETTINGS, {}) };
 }
 
 export function saveSettings(s) {
