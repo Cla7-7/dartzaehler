@@ -253,6 +253,7 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .toast {
   position: fixed; left: 50%; top: 38%;
   transform: translate(-50%, -50%);
+  white-space: nowrap;
   background: rgba(17, 20, 24, 0.88); color: #fff;
   padding: 18px 36px; border-radius: 18px;
   font-size: 44px; font-weight: 800;

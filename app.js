@@ -163,7 +163,7 @@ function enterDart(seg, forcedMult) {
   if (after.finished) hideToast();
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
-    else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? `, ${info.given} an Gegner` : ''}`);
+    else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
     else showToast(`${info.name}: ${info.total}`);
   }
   render();
