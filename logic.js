@@ -138,7 +138,7 @@ export function visitEndInfo(before, after) {
   const visitsAfter = after.players[p].visits.length;
   if (visitsAfter <= visitsBefore) return null;
   const v = after.players[p].visits[visitsAfter - 1];
-  return { name: after.players[p].name, total: v.total, bust: v.bust, checkout: v.checkout };
+  return { name: after.players[p].name, total: v.total, bust: v.bust, checkout: v.checkout, ...(v.given !== undefined && { given: v.given }) };
 }
 
 /** Statistik eines beendeten Spiels pro Spieler, wie sie im Profil aufaddiert wird. */

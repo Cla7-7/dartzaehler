@@ -1,8 +1,8 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v6';
+const VERSION = 'dz-v7';
 const FILES = [
-  './', './index.html', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js',
+  './', './index.html', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 

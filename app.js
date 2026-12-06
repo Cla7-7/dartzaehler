@@ -6,6 +6,9 @@ import {
   profileAverage, checkoutRate, rotatePlayers, BULL,
 } from './logic.js';
 import { checkoutText } from './checkout.js';
+import {
+  replayCutThroat, cutThroatStats, isTarget, isDead, TARGETS, profileMpr,
+} from './cricket.js';
 import * as store from './storage.js';
 
 const app = document.getElementById('app');
@@ -19,6 +22,7 @@ const ui = {
   editIndex: null, // Index des Darts, der gerade geändert wird
   dialog: null, // history | abort | null
   setup: {
+    mode: settings.mode === 'cutthroat' ? 'cutthroat' : 'x01',
     startScore: settings.startScore,
     doubleOut: settings.doubleOut,
     players: restoreLastPlayers(settings.lastPlayers || []),
@@ -51,6 +55,17 @@ function esc(s) {
 
 function fmt1(x) {
   return x.toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+}
+
+function marksText(m) {
+  return m === 1 ? '1 Mark' : `${m} Marks`;
+}
+
+// Strichsymbole wie auf der Kreidetafel: / = 1, X = 2, geschlossen = 3
+const MARK_SYMBOL = ['', '/', '✕', '⊗'];
+
+function targetLabel(t) {
+  return t === BULL ? 'B' : String(t);
 }
 
 let toastTimer = null;
@@ -88,8 +103,16 @@ function locateDart(state, index) {
 
 // ---------- Spielablauf ----------
 
+const isCT = (g) => g && g.mode === 'cutthroat';
+
+/** Spielstand berechnen, je nach Modus 501/301 oder Cut Throat. */
+function play(g) {
+  return isCT(g) ? replayCutThroat(g) : replay(g);
+}
+
 function startGame(players) {
   game = {
+    mode: ui.setup.mode,
     startScore: ui.setup.startScore,
     doubleOut: ui.setup.doubleOut,
     players: players.map((p) => ({ name: p.name, profileId: p.profileId || null })),
@@ -102,6 +125,7 @@ function startGame(players) {
   ui.dialog = null;
   ui.screen = 'game';
   store.saveSettings({
+    mode: ui.setup.mode,
     startScore: ui.setup.startScore,
     doubleOut: ui.setup.doubleOut,
     lastPlayers: game.players,
@@ -115,29 +139,31 @@ function enterDart(seg, forcedMult) {
   if (seg === BULL && mult === 3) return;
   const dart = { seg, mult };
   if (!isValidDart(dart)) return;
+  if (isCT(game) && seg !== 0 && !isTarget(seg)) return;
 
   if (ui.editIndex !== null) {
     game.darts[ui.editIndex] = dart;
     ui.editIndex = null;
     ui.mod = 1;
-    const after = replay(game);
+    const after = play(game);
     if (after.finished) game.darts = game.darts.slice(0, after.usedDarts);
     persistGame();
     render();
     return;
   }
 
-  const before = replay(game);
+  const before = play(game);
   if (before.finished) return;
   game.darts.push(dart);
   ui.mod = 1;
-  const after = replay(game);
+  const after = play(game);
   persistGame();
 
   const info = visitEndInfo(before, after);
   if (after.finished) hideToast();
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
+    else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
     else showToast(`${info.name}: ${info.total}`);
   }
   render();
@@ -153,9 +179,10 @@ function undo() {
 }
 
 function finishAndCommit() {
-  const state = replay(game);
+  const state = play(game);
   if (state.finished && !game.committed) {
-    store.commitGameStats(gameStats(state));
+    if (isCT(game)) store.commitCutThroatStats(cutThroatStats(state));
+    else store.commitGameStats(gameStats(state));
     game.committed = true;
   }
 }
@@ -163,6 +190,7 @@ function finishAndCommit() {
 function playAgain() {
   finishAndCommit();
   const next = rotatePlayers(game.players);
+  ui.setup.mode = isCT(game) ? 'cutthroat' : 'x01';
   ui.setup.startScore = game.startScore;
   ui.setup.doubleOut = game.doubleOut;
   startGame(next);
@@ -199,6 +227,7 @@ function render() {
 
 function renderSetup() {
   const s = ui.setup;
+  const ct = s.mode === 'cutthroat';
   const profiles = store.loadProfiles();
   const chosenIds = new Set(s.players.map((p) => p.profileId).filter(Boolean));
   const available = profiles.filter((p) => !chosenIds.has(p.id));
@@ -229,18 +258,19 @@ function renderSetup() {
       <section class="panel stack">
         <div class="stack" style="gap:8px">
           <span class="label">Spiel</span>
-          <div class="seg" role="group" aria-label="Startpunkte">
-            <button data-action="set-score" data-v="501" aria-pressed="${s.startScore === 501}">501</button>
-            <button data-action="set-score" data-v="301" aria-pressed="${s.startScore === 301}">301</button>
+          <div class="seg" role="group" aria-label="Spielmodus">
+            <button data-action="set-score" data-v="501" aria-pressed="${!ct && s.startScore === 501}">501</button>
+            <button data-action="set-score" data-v="301" aria-pressed="${!ct && s.startScore === 301}">301</button>
+            <button data-action="set-mode" data-v="cutthroat" aria-pressed="${ct}">Cut Throat</button>
           </div>
         </div>
-        <div class="stack" style="gap:8px">
+        ${ct ? `<p class="muted" style="margin:0">Es zählen 15–20 und Bull, je 3 Treffer schließen ein Feld. Treffer auf ein eigenes geschlossenes Feld geben den Gegnern Punkte, solange sie es noch offen haben. Es gewinnt, wer alles geschlossen hat und die wenigsten Punkte hat.</p>` : `<div class="stack" style="gap:8px">
           <span class="label">Finish</span>
           <div class="seg" role="group" aria-label="Finish">
             <button data-action="set-out" data-v="1" aria-pressed="${s.doubleOut}">Double-Out</button>
             <button data-action="set-out" data-v="0" aria-pressed="${!s.doubleOut}">Single-Out</button>
           </div>
-        </div>
+        </div>`}
         <span class="spacer"></span>
         <button class="btn primary start-btn" data-action="start" ${s.players.length ? '' : 'disabled'}>Spiel starten</button>
       </section>
@@ -267,10 +297,11 @@ function renderSetup() {
 }
 
 function renderGame() {
-  const state = replay(game);
+  const state = play(game);
   const n = game.players.length;
   const editing = ui.editIndex !== null;
   const editLoc = editing ? locateDart(state, ui.editIndex) : null;
+  const ct = isCT(game);
 
   const cards = state.players.map((p, i) => {
     const active = i === state.current && !state.finished;
@@ -283,12 +314,26 @@ function renderGame() {
         return `<button class="slot ${ui.editIndex === idx ? 'editing' : ''}" data-action="edit-dart" data-i="${idx}" aria-label="Dart ${k + 1} ändern">${dartLabel(game.darts[idx])}</button>`;
       }).join('');
       const dartsLeft = 3 - vDarts.length;
-      const co = game.doubleOut && p.rest <= 170 ? checkoutText(p.rest, dartsLeft) : null;
+      const co = !ct && game.doubleOut && p.rest <= 170 ? checkoutText(p.rest, dartsLeft) : null;
       body = `<div class="slots">${slots}</div>
         ${co ? `<div class="checkout">Checkout: ${co}</div>` : ''}`;
     } else {
       const lv = p.lastVisit;
-      body = `<div class="info">${lv ? (lv.bust ? 'Letzte Aufnahme: <span class="bust-tag">Bust</span>' : `Letzte Aufnahme: <span class="num">${lv.total}</span>`) : 'Noch nicht geworfen'}</div>`;
+      if (ct) body = `<div class="info">${lv ? `Letzte Aufnahme: <span class="num">${marksText(lv.total)}</span>` : 'Noch nicht geworfen'}</div>`;
+      else body = `<div class="info">${lv ? (lv.bust ? 'Letzte Aufnahme: <span class="bust-tag">Bust</span>' : `Letzte Aufnahme: <span class="num">${lv.total}</span>`) : 'Noch nicht geworfen'}</div>`;
+    }
+    if (ct) {
+      const marks = TARGETS.map((t) => {
+        const m = p.marks[t];
+        const cls = isDead(state, t) ? 'dead' : m >= 3 ? 'closed' : '';
+        return `<span class="mcell ${cls}"><span class="mlabel">${targetLabel(t)}</span><span class="msym">${MARK_SYMBOL[m]}</span></span>`;
+      }).join('');
+      return `<section class="pcard ct ${active ? 'active' : ''}" aria-label="${esc(p.name)}">
+      <div class="head"><span class="pname">${esc(p.name)}</span><span class="avg num">MPR ${fmt1(p.mpr)}</span></div>
+      <div class="rest num" title="Punkte (wenig ist gut)">${p.score}</div>
+      ${body}
+      <div class="marks">${marks}</div>
+    </section>`;
     }
     return `<section class="pcard ${active ? 'active' : ''}" aria-label="${esc(p.name)}">
       <div class="head"><span class="pname">${esc(p.name)}</span><span class="avg num">Ø ${fmt1(p.average)}</span></div>
@@ -297,7 +342,7 @@ function renderGame() {
     </section>`;
   }).join('');
 
-  const nums = Array.from({ length: 20 }, (_, k) => k + 1)
+  const nums = (ct ? TARGETS.filter((t) => t !== BULL) : Array.from({ length: 20 }, (_, k) => k + 1))
     .map((v) => `<button class="key" data-action="dart" data-seg="${v}">${v}</button>`).join('');
 
   const editBanner = editing && editLoc ? `
@@ -310,7 +355,7 @@ function renderGame() {
   return `
   <div class="game">
     <div class="topbar">
-      <h1>${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}</h1>
+      <h1>${ct ? 'Cut Throat · wenigste Punkte gewinnen' : `${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}`}</h1>
       <span class="spacer"></span>
       <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
       <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
@@ -322,7 +367,7 @@ function renderGame() {
         <button class="mod" data-action="mod" data-v="2" aria-pressed="${ui.mod === 2}">Double</button>
         <button class="mod" data-action="mod" data-v="3" aria-pressed="${ui.mod === 3}">Triple</button>
       </div>
-      <div class="numbers mod-${ui.mod}">${nums}</div>
+      <div class="numbers mod-${ui.mod} ${ct ? 'ct' : ''}">${nums}</div>
       <div class="extras">
         <button class="key" data-action="dart" data-seg="25" ${ui.mod === 3 ? 'disabled' : ''}>${ui.mod === 2 ? 'Bull 50' : '25'}</button>
         <button class="key" data-action="bull" ${ui.mod === 3 ? 'disabled' : ''}>Bull 50</button>
@@ -336,7 +381,37 @@ function renderGame() {
   ${ui.dialog === 'abort' ? renderAbort() : ''}`;
 }
 
+function renderResultCT(state) {
+  const w = state.players[state.winner];
+  const rows = cutThroatStats(state).map((g) => `<tr>
+      <td>${esc(g.name)}${g.won ? ' 🏆' : ''}</td>
+      <td class="num">${g.score}</td>
+      <td class="num">${g.marks}</td>
+      <td class="num">${fmt1(g.mpr)}</td>
+      <td class="num">${g.darts}</td>
+    </tr>`).join('');
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="res-title">
+    <div class="dialog">
+      <span class="label" id="res-title">Cut Throat gewonnen</span>
+      <div class="winner">${esc(w.name)}</div>
+      <div class="muted" style="font-size:18px">Alle Felder geschlossen mit ${w.score} Punkten in ${w.dartsThrown} Darts</div>
+      <div class="table-wrap"><table>
+        <thead><tr><th>Spieler</th><th>Punkte</th><th>Marks</th><th>MPR</th><th>Darts</th></tr></thead>
+        <tbody>${rows}</tbody>
+      </table></div>
+      <div class="row">
+        <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
+        <span class="spacer"></span>
+        <button class="btn" data-action="new-game">Neues Spiel</button>
+        <button class="btn primary" data-action="play-again">Nochmal spielen</button>
+      </div>
+      <span class="muted" style="font-size:14px">Bei „Nochmal spielen“ beginnt ${esc(rotatePlayers(game.players)[0].name)}. Statistiken werden für Profile gespeichert.</span>
+    </div>
+  </div>`;
+}
+
 function renderResult(state) {
+  if (isCT(game)) return renderResultCT(state);
   const w = state.players[state.winner];
   const lastVisit = w.visits[w.visits.length - 1];
   const stats = gameStats(state);
@@ -376,7 +451,8 @@ function renderHistory(state) {
     if (!v && state.currentVisit && pi === state.current && r === p.visits.length) { v = state.currentVisit; open = true; }
     if (!v) return '<td></td>';
     const chips = v.darts.map((idx) => `<button class="vchip" data-action="edit-dart" data-i="${idx}">${dartLabel(game.darts[idx])}</button>`).join('');
-    const total = open ? '' : `<span class="vtotal ${v.bust ? 'bust' : ''}">${v.bust ? 'Bust' : v.total}</span>`;
+    const label = v.bust ? 'Bust' : isCT(game) ? `${v.total} M` : v.total;
+    const total = open ? '' : `<span class="vtotal ${v.bust ? 'bust' : ''}">${label}</span>`;
     return `<td><span class="vchips">${chips}${total}</span></td>`;
   };
   let body = '';
@@ -429,6 +505,9 @@ function renderPlayers() {
       <td class="num">${s.c100}</td>
       <td class="num">${s.highestFinish}</td>
       <td class="num">${fmt1(checkoutRate(s))} %</td>
+      <td class="num">${s.ct ? s.ct.games : 0}</td>
+      <td class="num">${s.ct ? s.ct.wins : 0}</td>
+      <td class="num">${fmt1(profileMpr(s.ct))}</td>
       <td>${actions}</td>
     </tr>`;
   }).join('');
@@ -448,7 +527,7 @@ function renderPlayers() {
         <button class="btn primary" type="submit">Anlegen</button>
       </form>
       ${profiles.length ? `<div class="table-wrap"><table>
-        <thead><tr><th>Name</th><th>Spiele</th><th>Siege</th><th>Ø</th><th>Höchste</th><th>180</th><th>140+</th><th>100+</th><th>High Finish</th><th>Checkout</th><th></th></tr></thead>
+        <thead><tr><th>Name</th><th>Spiele</th><th>Siege</th><th>Ø</th><th>Höchste</th><th>180</th><th>140+</th><th>100+</th><th>High Finish</th><th>Checkout</th><th>CT Spiele</th><th>CT Siege</th><th>MPR</th><th></th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>` : '<p class="muted" style="margin:0">Noch keine Profile angelegt.</p>'}
     </section>
@@ -475,7 +554,8 @@ app.addEventListener('click', (e) => {
 
   switch (a) {
     // Startbildschirm
-    case 'set-score': s.startScore = Number(el.dataset.v); break;
+    case 'set-score': s.startScore = Number(el.dataset.v); s.mode = 'x01'; break;
+    case 'set-mode': s.mode = el.dataset.v; break;
     case 'set-out': s.doubleOut = el.dataset.v === '1'; break;
     case 'move-up': if (i > 0) [s.players[i - 1], s.players[i]] = [s.players[i], s.players[i - 1]]; break;
     case 'move-down': if (i < s.players.length - 1) [s.players[i + 1], s.players[i]] = [s.players[i], s.players[i + 1]]; break;

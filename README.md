@@ -5,6 +5,7 @@ Ein einfacher Dartzähler fürs iPad als Web-App. Läuft in Safari, lässt sich 
 ## Funktionen
 
 - 501 oder 301, Double-Out oder Single-Out
+- Cut Throat (Cricket-Variante): 15–20 und Bull schließen, Punkte gehen an die Gegner, wenigste Punkte gewinnen
 - 1 bis 4 Spieler, Reihenfolge frei wählbar, Starter rotiert bei „Nochmal spielen“
 - Jeder Dart wird einzeln eingegeben: Single = Zahl tippen, Double/Triple = erst D oder T, dann Zahl
 - Tasten für 25, Bull 50 und „Kein Treffer“

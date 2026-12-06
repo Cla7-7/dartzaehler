@@ -253,6 +253,7 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .toast {
   position: fixed; left: 50%; top: 38%;
   transform: translate(-50%, -50%);
+  white-space: nowrap;
   background: rgba(17, 20, 24, 0.88); color: #fff;
   padding: 18px 36px; border-radius: 18px;
   font-size: 44px; font-weight: 800;
@@ -292,3 +293,16 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .mod { width: auto; flex: 1; min-height: 70px; font-size: 26px; }
 .numbers .key { font-size: clamp(36px, 5vw, 60px); }
 .extras .key { font-size: clamp(20px, 2.4vw, 28px); }
+
+/* ---------- Cut Throat ---------- */
+.numbers.ct { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.pcard.ct .marks { grid-column: 1 / span 2; display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; }
+.mcell {
+  display: flex; flex-direction: column; align-items: center;
+  background: var(--panel2); border-radius: 8px; padding: 2px 0 4px; line-height: 1.1;
+}
+.mcell .mlabel { font-size: 13px; color: var(--muted); font-weight: 600; }
+.mcell .msym { font-size: 22px; font-weight: 800; min-height: 24px; color: var(--text); }
+.mcell.closed { background: #e3f3ea; }
+.mcell.closed .msym { color: var(--green); }
+.mcell.dead { opacity: 0.45; }
