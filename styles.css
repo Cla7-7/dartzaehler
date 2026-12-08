@@ -208,6 +208,26 @@ h1, h2, h3 { margin: 0; }
   font-size: clamp(30px, 3.6vw, 44px); font-weight: 700;
 }
 .key:active, .mod:active, .btn:active, .slot:active, .chip:active { transform: scale(0.97); }
+/* Rückmeldung beim Tippen (siehe showTapFeedback in app.js) */
+.key, .mod, .btn, .slot, .chip { transition: transform 80ms ease-out; }
+.pressed { transform: scale(0.94); filter: brightness(0.9); }
+.key.tapped { animation: tap-key 420ms ease-out; }
+.mod.tapped { animation: tap-mod 320ms ease-out; }
+@keyframes tap-key {
+  0% { background: var(--accent); color: var(--accent-text); transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+@keyframes tap-mod {
+  0% { transform: scale(0.94); }
+  100% { transform: scale(1); }
+}
+.slot.new { animation: new-dart 500ms ease-out; position: relative; z-index: 1; }
+@keyframes new-dart {
+  0% { transform: scale(1.15); background: var(--accent); color: var(--accent-text); }
+  60% { transform: scale(0.96); }
+  100% { transform: scale(1); }
+}
+
 .numbers.mod-2 .key { box-shadow: inset 0 0 0 2px var(--accent); }
 .numbers.mod-3 .key { box-shadow: inset 0 0 0 2px var(--accent); background: #fdf3f3; }
 .extras { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 10px; flex: 1; min-height: 72px; }
