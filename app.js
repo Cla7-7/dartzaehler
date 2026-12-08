@@ -30,6 +30,8 @@ const ui = {
   renameId: null,
   deleteId: null,
   message: null, // { text, kind } auf der Spieler-Seite
+  tapped: null, // zuletzt getippte Taste im Spiel, leuchtet nach dem Neuzeichnen kurz auf
+  newDart: null, // Index des gerade eingegebenen Darts, sein Feld springt kurz auf
 };
 
 let game = store.loadGame();
@@ -143,6 +145,7 @@ function enterDart(seg, forcedMult) {
 
   if (ui.editIndex !== null) {
     game.darts[ui.editIndex] = dart;
+    ui.newDart = ui.editIndex;
     ui.editIndex = null;
     ui.mod = 1;
     const after = play(game);
@@ -155,6 +158,7 @@ function enterDart(seg, forcedMult) {
   const before = play(game);
   if (before.finished) return;
   game.darts.push(dart);
+  ui.newDart = game.darts.length - 1;
   ui.mod = 1;
   const after = play(game);
   persistGame();
@@ -223,7 +227,41 @@ function render() {
   if (ui.screen === 'game' && game) app.innerHTML = renderGame();
   else if (ui.screen === 'players') app.innerHTML = renderPlayers();
   else app.innerHTML = renderSetup();
+  showTapFeedback();
 }
+
+// Rückmeldung beim Tippen: Da jeder Tipp alles neu zeichnet, würde ein
+// gedrückter Zustand sofort verschwinden. Deshalb wird die getippte Taste
+// nach dem Neuzeichnen gesucht und kurz eingefärbt, und der neue Dart
+// springt in seinem Feld kurz auf.
+function showTapFeedback() {
+  const t = ui.tapped;
+  const d = ui.newDart;
+  ui.tapped = null;
+  ui.newDart = null;
+  if (ui.screen !== 'game') return;
+  if (t) {
+    let sel = `[data-action="${t.action}"]`;
+    if (t.seg != null) sel += `[data-seg="${t.seg}"]`;
+    if (t.v != null) sel += `[data-v="${t.v}"]`;
+    const el = app.querySelector(`.keypad ${sel}`);
+    if (el) el.classList.add('tapped');
+  }
+  if (d != null) {
+    const slot = app.querySelector(`.slot[data-i="${d}"]`);
+    if (slot) slot.classList.add('new');
+  }
+}
+
+// Sofortige Rückmeldung schon beim Aufsetzen des Fingers, noch vor dem Loslassen.
+app.addEventListener('pointerdown', (e) => {
+  const el = e.target.closest('button');
+  if (el && !el.disabled) el.classList.add('pressed');
+});
+const unpress = () => app.querySelectorAll('.pressed').forEach((el) => el.classList.remove('pressed'));
+app.addEventListener('pointerup', unpress);
+app.addEventListener('pointercancel', unpress);
+app.addEventListener('pointerleave', unpress);
 
 function renderSetup() {
   const s = ui.setup;
@@ -551,6 +589,9 @@ app.addEventListener('click', (e) => {
   const a = el.dataset.action;
   const s = ui.setup;
   const i = Number(el.dataset.i);
+  if (ui.screen === 'game' && el.closest('.keypad')) {
+    ui.tapped = { action: a, seg: el.dataset.seg ?? null, v: el.dataset.v ?? null };
+  }
 
   switch (a) {
     // Startbildschirm
