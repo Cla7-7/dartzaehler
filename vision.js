@@ -256,7 +256,7 @@ function meanIn(a, mask, offset) {
  * `threshold` unterscheidet. Helligkeitsschwankungen der Kamera
  * (Belichtung) werden vorher je Ebene ausgeglichen.
  */
-export function diffMask(cur, ref, roi, threshold, c = 1, out = new Uint8Array(roi.length), skipShadows = false) {
+export function diffMask(cur, ref, roi, threshold, c = 1, out = new Uint8Array(roi.length), skipShadows = false, shadowSpread = 0.14) {
   const n = roi.length;
   const gains = [];
   for (let k = 0; k < c; k++) {
@@ -270,7 +270,7 @@ export function diffMask(cur, ref, roi, threshold, c = 1, out = new Uint8Array(r
       for (let k = 0; k < c; k++) {
         if (Math.abs(cur[k * n + i] * gains[k] - ref[k * n + i]) > threshold) { on = 1; break; }
       }
-      if (on && skipShadows && c === 3 && isShadow(cur, ref, gains, n, i)) on = 0;
+      if (on && skipShadows && c === 3 && isShadow(cur, ref, gains, n, i, shadowSpread)) on = 0;
     }
     out[i] = on;
     count += on;
@@ -283,7 +283,7 @@ export function diffMask(cur, ref, roi, threshold, c = 1, out = new Uint8Array(r
  * denselben Faktor dunkler (Farbton bleibt), ein Dart dagegen hat eine
  * eigene Farbe.
  */
-function isShadow(cur, ref, gains, n, i) {
+function isShadow(cur, ref, gains, n, i, maxSpread = 0.14) {
   let lo = Infinity, hi = -Infinity, sum = 0;
   for (let k = 0; k < 3; k++) {
     const r = ref[k * n + i];
@@ -294,7 +294,7 @@ function isShadow(cur, ref, gains, n, i) {
     sum += q;
   }
   const mean = sum / 3;
-  return mean > 0.25 && mean < 0.92 && (hi - lo) / mean < 0.14;
+  return mean > 0.25 && mean < 0.92 && (hi - lo) / mean < maxSpread;
 }
 
 /**
@@ -410,6 +410,9 @@ export function findTip(pixels, w) {
   return {
     x: tx / k + 0.5,
     y: ty / k + 0.5,
+    cx: mx + 0.5,
+    cy: my + 0.5,
+    axis: { x: ux, y: uy },
     tail: { x: mx + ux * (tipAtMin ? tmax : tmin) + 0.5, y: my + uy * (tipAtMin ? tmax : tmin) + 0.5 },
     length: len,
     elongation: Math.sqrt(l1 / l2),
@@ -456,12 +459,25 @@ export function groupAroundLargest(comps, w, gap, minArea = 3) {
  * (dir = Einheitsvektor von der Spitze zum Flight): die Spitze ist das
  * Ende des Flecks, das am weitesten entgegen dieser Richtung liegt.
  */
-export function findTipAlong(pixels, w, dir) {
+export function findTipAlong(pixels, w, dir, line = null) {
   let tmin = Infinity, tmax = -Infinity;
   const n = pixels.length;
   const ts = new Float32Array(n);
+  // Mit `line` (Mittelpunkt cx/cy) zählen nur Pixel nahe der Achse: die Spitze
+  // liegt auf der Mittellinie des Darts, abstehende Flights oder Schatten nicht.
+  let band = Infinity;
+  if (line) {
+    let lo = Infinity, hi = -Infinity;
+    for (let i = 0; i < n; i++) {
+      const x = pixels[i] % w, y = (pixels[i] - x) / w;
+      const t = x * dir.x + y * dir.y;
+      if (t < lo) lo = t; if (t > hi) hi = t;
+    }
+    band = Math.max(2, (hi - lo) * 0.06);
+  }
   for (let i = 0; i < n; i++) {
     const x = pixels[i] % w, y = (pixels[i] - x) / w;
+    if (line && Math.abs(-(x + 0.5 - line.cx) * dir.y + (y + 0.5 - line.cy) * dir.x) > band) { ts[i] = Infinity; continue; }
     ts[i] = x * dir.x + y * dir.y;
     if (ts[i] < tmin) tmin = ts[i];
     if (ts[i] > tmax) tmax = ts[i];
@@ -476,17 +492,63 @@ export function findTipAlong(pixels, w, dir) {
   return { x: tx / k + 0.5, y: ty / k + 0.5, length: tmax - tmin };
 }
 
+/**
+ * Spitze verfeinern: Vom gefundenen Ende weiter entlang der Dart-Achse
+ * gehen, solange sich das Bild noch (schwächer) vom Referenzbild
+ * unterscheidet. So wird die dünne Stahlspitze mitgenommen, die beim
+ * normalen Schwellwert oft verloren geht.
+ */
+export function refineTip(cur, ref, w, h, c, tip, dir, threshold, maxWalk, darkLimit = 70, darkThreshold = 9) {
+  const n = w * h;
+  // Auf dunklem Untergrund (schwarze Felder) ist die Stahlspitze kaum zu
+  // sehen: dort reicht ein kleiner Unterschied. Auf hellem Untergrund gilt
+  // der normale Schwellwert, und Schatten (gleichmäßig dunkler) zählen nicht.
+  const hit = (x, y) => {
+    for (const o of [-1, 0, 1]) {
+      const px = Math.round(x - dir.y * o - 0.5), py = Math.round(y + dir.x * o - 0.5);
+      if (px < 0 || py < 0 || px >= w || py >= h) continue;
+      const i = py * w + px;
+      let lum = 0, d = 0, lo = Infinity, hi = -Infinity, sum = 0;
+      for (let k = 0; k < c; k++) {
+        const r = ref[k * n + i], v = cur[k * n + i];
+        lum += r / c;
+        d = Math.max(d, Math.abs(v - r));
+        const q = v / Math.max(1, r);
+        lo = Math.min(lo, q); hi = Math.max(hi, q); sum += q;
+      }
+      if (lum < darkLimit) { if (d > darkThreshold) return true; continue; }
+      const mean = sum / c;
+      const shadow = c === 3 && mean < 0.92 && (hi - lo) / mean < 0.2;
+      if (d > threshold && !shadow) return true;
+    }
+    return false;
+  };
+  let good = 0, miss = 0;
+  for (let s = 0.5; s <= maxWalk; s += 0.5) {
+    if (hit(tip.x - dir.x * s, tip.y - dir.y * s)) { good = s; miss = 0; }
+    else if (++miss > 4) break;
+  }
+  return { x: tip.x - dir.x * good, y: tip.y - dir.y * good };
+}
+
 // ---------- Erkennung über mehrere Bilder ----------
 
 export const DEFAULTS = {
   threshold: 24, // Unterschied (0–255) je Farbebene, ab dem ein Pixel als geändert gilt
   stableMs: 450, // so lange muss das Bild ruhig sein, bevor ausgewertet wird
   motionPixels: 0.002, // Anteil bewegter Pixel, unter dem das Bild als ruhig gilt
-  minDartPixels: 12, // kleinere Änderungen sind Rauschen
+  minDartPixels: 12, // kleinere Änderungen sind Rauschen (Pixel) …
+  minDartShare: 0.0008, // … bzw. Anteil der Boardfläche, je nachdem was größer ist
+  settleMs: 1500, // nach dem Ziehen der Darts so lange warten, bis Belichtung wieder ruhig ist
   maxDartShare: 0.06, // größere Änderungen sind Hand/Person (Anteil der Boardfläche)
   minElongation: 1.8, // ein Dart ist länglich
   groupGap: 10, // Pixelabstand, bis zu dem Teilstücke zum selben Dart gezählt werden
   channels: 1, // 1 = Graubild, 3 = Farbebenen
+  shadowSpread: 0.14, // wie gleichmäßig ein Schatten die Farben abdunkelt
+  ownAxis: true, // Spitze entlang der eigenen Achse des Flecks suchen
+  refineTip: true, // Spitze entlang der Achse nachverfolgen, auf schwarzen Feldern mit kleinerem Schwellwert
+  darkLimit: 70,
+  darkThreshold: 13,
   direction: null, // (x, y) -> Richtung Spitze->Flight im Bild, sonst Schätzung über die Form
 };
 
@@ -507,6 +569,7 @@ export class DartDetector {
     this.changing = false;
     this.peak = 0;
     this.quietSince = 0;
+    this.settleUntil = 0;
     this.lastDiff = null; // für die Anzeige
     this.lastGroup = null;
     this.status = 'start';
@@ -522,7 +585,7 @@ export class DartDetector {
   }
 
   diff(a, b, skipShadows = false) {
-    return diffMask(a, b, this.roi, this.o.threshold, this.o.channels, undefined, skipShadows);
+    return diffMask(a, b, this.roi, this.o.threshold, this.o.channels, undefined, skipShadows, this.o.shadowSpread);
   }
 
   process(img, now) {
@@ -535,6 +598,16 @@ export class DartDetector {
     }
     const motion = this.diff(img, this.prev).count / this.roiCount;
     this.prev.set(img);
+    const minDart = Math.max(o.minDartPixels, o.minDartShare * this.roiCount);
+
+    // Nach dem Ziehen: Kamera regelt Belichtung nach, Referenz mitführen.
+    if (now < this.settleUntil) {
+      if (motion > o.motionPixels) this.settleUntil = now + o.settleMs;
+      this.ref.set(img);
+      this.changing = false;
+      this.status = 'Bewegung';
+      return null;
+    }
 
     if (motion > o.motionPixels) {
       if (!this.changing) this.peak = 0;
@@ -549,7 +622,7 @@ export class DartDetector {
     }
     if (!this.changing) {
       const d = this.diff(img, this.ref);
-      if (d.count < o.minDartPixels) {
+      if (d.count < minDart) {
         // Ruhiges Bild ohne Ereignis: Referenz langsam an Lichtänderungen anpassen.
         for (let i = 0; i < img.length; i++) this.ref[i] = this.ref[i] * 0.9 + img[i] * 0.1;
       } else {
@@ -571,12 +644,13 @@ export class DartDetector {
     this.lastGroup = null;
     if (d.count > limit || this.peak > limit) {
       this.resetReference(img);
+      this.settleUntil = now + o.settleMs;
       return { type: 'reset', reason: 'große Änderung' };
     }
     this.changing = false;
-    if (d.count < o.minDartPixels) return { type: 'ignored', reason: 'keine Änderung' };
+    if (d.count < minDart) return { type: 'ignored', reason: 'keine Änderung' };
     const group = groupAroundLargest(components(d.mask, w, h, 2), w, o.groupGap);
-    if (!group || group.area < o.minDartPixels) return { type: 'ignored', reason: 'nur Rauschen' };
+    if (!group || group.area < minDart) return { type: 'ignored', reason: 'nur Rauschen' };
     this.lastGroup = group.pixels;
     const shape = findTip(group.pixels, w);
     if (shape.elongation < o.minElongation) {
@@ -588,10 +662,17 @@ export class DartDetector {
     let method = 'form';
     const dir = o.direction ? o.direction(shape.x, shape.y) : null;
     if (dir) {
-      // Hauptachse des Flecks mit der erwarteten Dart-Richtung vergleichen.
-      const along = findTipAlong(group.pixels, w, dir);
+      // Eigene Achse des Flecks nehmen (genauer), aber so ausrichten, dass sie
+      // zur erwarteten Dart-Richtung passt. Weicht sie stark ab, gilt die Erwartung.
+      let ax = shape.axis;
+      const cos = ax.x * dir.x + ax.y * dir.y;
+      if (cos < 0) ax = { x: -ax.x, y: -ax.y };
+      const useOwn = o.ownAxis && Math.abs(cos) > Math.cos(35 * Math.PI / 180);
+      const axisDir = useOwn ? ax : dir;
+      const along = findTipAlong(group.pixels, w, axisDir, useOwn ? shape : null);
       tip = { x: along.x, y: along.y };
-      method = 'richtung';
+      if (o.refineTip) tip = refineTip(img, this.ref, w, h, o.channels, tip, axisDir, o.threshold, along.length * 0.4, o.darkLimit, o.darkThreshold);
+      method = useOwn ? 'achse' : 'richtung';
     }
     this.resetReference(img);
     return { type: 'dart', tip, info: { ...shape, area: group.area, method } };

@@ -80,7 +80,8 @@ test('Synthetisches Board: Darts werden richtig erkannt', () => {
       for (let i = 0; i < 3; i++) { det.process(blur3(withNoise(handScene, rand), W, H), t); t += 100; }
       scene = Float32Array.from(empty);
       let reset = false;
-      for (let i = 0; i < 8; i++) { const e = det.process(blur3(withNoise(scene, rand), W, H), t); t += 100; if (e?.type === 'reset') reset = true; }
+      // Zurück zur Abwurflinie: ein paar Sekunden ruhiges Bild
+      for (let i = 0; i < 25; i++) { const e = det.process(blur3(withNoise(scene, rand), W, H), t); t += 100; if (e?.type === "reset") reset = true; }
       if (n > 0) assert.ok(reset, 'Ziehen der Darts wird als Reset erkannt');
     }
     // Zufälliger Punkt auf dem Board (bis knapp außerhalb)
