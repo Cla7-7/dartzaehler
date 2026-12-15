@@ -1,7 +1,7 @@
 # Stand Dartzähler – 15.12.2026
 
 ## Ziel & Sicherheitsstufe
-Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Sicherheitsstufe 1 (Spielwiese, siehe `CLAUDE.md`).
+Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Stufe 1 widerrufen: Änderungen nur per Pull Request mit Freigabe (siehe `CLAUDE.md`).
 
 ## Stack
 HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/), Daten nur lokal, Kamera-Kopplung per PeerJS.
@@ -25,7 +25,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Trainingsmodus mit echten Würfen (Ausschnitte kommen an, Korrektur im Spiel).
 
 ## Letzte Änderungen
-- 15.12. Sicherheitsstufe 1 gewählt.
+- 15.12. Stufe 1 widerrufen, wieder Pull Request mit Freigabe.
 - 15.12. Projekt auf STAND/BACKLOG/CLAUDE.md umgestellt, alter Projektstand unter `docs/archiv/`.
 - 15.12. Kalibrierung und Training vom iPad aus steuerbar (Version 11, PR 4).
 - 15.12. Trainingsmodus: Ausschnitte ans iPad, Spitze markieren, ZIP-Export (Version 10).
