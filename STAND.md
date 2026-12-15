@@ -25,6 +25,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Trainingsmodus mit echten Würfen (Ausschnitte kommen an, Korrektur im Spiel).
 
 ## Letzte Änderungen
+- 15.12. Markieren: „Ganzes Board“, wenn der Ausschnitt den Dart verfehlt; Kalibrier-Fenster am iPad schließt, wenn am iPhone kalibriert wurde (Version 12).
 - 15.12. Stufe 1 widerrufen, wieder Pull Request mit Freigabe.
 - 15.12. Projekt auf STAND/BACKLOG/CLAUDE.md umgestellt, alter Projektstand unter `docs/archiv/`.
 - 15.12. Kalibrierung und Training vom iPad aus steuerbar (Version 11, PR 4).

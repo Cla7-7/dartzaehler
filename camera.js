@@ -586,6 +586,21 @@ function renderTraining() {
   $('train-info').textContent = `${s.sentSamples || 0} ans iPad`;
 }
 
+const BOARD_MAX = 900; // Kantenlänge des Ganz-Board-Bilds
+
+/** Quadratisches Bild vom ganzen Board (Ausschnitt der Erkennung) als dataURL. */
+function boardImage(r) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const side = Math.min(Math.max(r.crop.cw, r.crop.ch), vw, vh);
+  const sx = Math.max(0, Math.min(vw - side, r.crop.x0 + r.crop.cw / 2 - side / 2));
+  const sy = Math.max(0, Math.min(vh - side, r.crop.y0 + r.crop.ch / 2 - side / 2));
+  const size = Math.round(Math.min(BOARD_MAX, side));
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
+  return { image: c.toDataURL('image/jpeg', 0.85), size, box: { x: sx, y: sy, side } };
+}
+
 /** Bildausschnitt rund um den erkannten Dart aus dem vollen Kamerabild schneiden und senden. */
 function captureSample(ev, hit) {
   const r = s.run;
@@ -604,6 +619,8 @@ function captureSample(ev, hit) {
   c.width = size; c.height = size;
   c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
   const k = size / side;
+  // Zusätzlich das ganze Board, falls der Ausschnitt den Dart verfehlt.
+  const board = boardImage(r);
   const sent = link.send({
     type: 'sample',
     id: hit.id, // gleiche ID wie der Dart, damit das iPad ihn korrigieren kann
@@ -614,6 +631,7 @@ function captureSample(ev, hit) {
     box: { x: sx, y: sy, side },
     video: { w: vw, h: vh },
     calib: s.calib?.points || null,
+    board,
     time: Date.now(),
   });
   if (sent) s.sentSamples = (s.sentSamples || 0) + 1;

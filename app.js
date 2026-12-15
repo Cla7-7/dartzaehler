@@ -249,6 +249,7 @@ async function saveTrainingSample(sample, tip) {
       box: sample.box,
       video: sample.video,
       calib: sample.calib,
+      view: sample.view || 'crop',
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
@@ -294,6 +295,8 @@ function onCameraMessage(msg, reply) {
       calibrator.open();
       reply({ type: 'snap' });
     }
+    // Am iPhone selbst fertig kalibriert: Fenster am iPad schließen.
+    if (before?.mode === 'calibrate' && msg.mode === 'run' && calibrator.isOpen) calibrator.close();
     render();
     return;
   }

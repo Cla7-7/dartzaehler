@@ -31,7 +31,7 @@ Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Vide
 
 ### Trainingsmodus
 
-Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Im Kamera-Fenster am iPad (oder auf dem iPhone) „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
+Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Im Kamera-Fenster am iPad (oder auf dem iPhone) „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Zeigt der Ausschnitt den Dart nicht, öffnet „Ganzes Board“ das ganze Bild zum Markieren. Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
 
 ## Aufs iPad bringen
 
