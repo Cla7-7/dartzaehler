@@ -1,0 +1,534 @@
+// Kamera-Seite: erkennt geworfene Darts und schickt sie an den Zähler.
+//
+// 1. Kamera starten (oder zum Testen eine Video-Datei öffnen).
+// 2. Kalibrieren: vier Drahtkreuzungen am äußeren Double-Rand antippen.
+// 3. Erkennung läuft: Jeder neue Dart wird ausgewertet und an das iPad
+//    geschickt. Darts ziehen wird automatisch erkannt.
+
+import {
+  CALIB_POINTS, RING, SEGMENTS, calibrate, applyH, boardMask, toPlanar, blurPlanes,
+  DartDetector, dartDirectionModel, scoreAt,
+} from './vision.js';
+import { dartLabel } from './logic.js';
+import { CameraLink } from './link.js';
+
+const $ = (id) => document.getElementById(id);
+const video = $('video');
+const proc = $('proc');
+const overlay = $('overlay');
+const loupe = $('loupe');
+const stage = $('stage');
+
+const STORE_KEY = 'dz-kamera';
+const PROC_SIZE = 560; // längste Seite des ausgewerteten Bildausschnitts in Pixeln
+const FPS = 10;
+
+const saved = (() => {
+  try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
+})();
+function save() {
+  localStorage.setItem(STORE_KEY, JSON.stringify({
+    calib: s.calib, threshold: s.threshold, code: s.code,
+  }));
+}
+
+const s = {
+  mode: 'start', // start | calibrate | run
+  source: null, // 'camera' | 'file'
+  track: null,
+  calib: saved.calib || null, // { points: [{x,y}] in Videopixeln, vw, vh }
+  draft: [], // Punkte während der Kalibrierung
+  dragIndex: null,
+  threshold: saved.threshold || 26,
+  code: saved.code || '',
+  debug: false,
+  run: null, // { crop, scale, pw, ph, cal, detector, ctx, timer }
+  hits: [], // { seg, mult, label, tip, id, acked }
+  linkState: { state: 'getrennt' },
+};
+
+// ---------- Verbindung zum Zähler ----------
+
+const link = new CameraLink(
+  (msg) => {
+    if (msg.type === 'ack') {
+      if (s.linkState.state !== 'verbunden' && !s.localLink) { s.localLink = true; renderLink(); }
+      const h = s.hits.find((x) => x.id === msg.id);
+      if (h) { h.acked = true; h.note = msg.note || ''; renderHits(); }
+    }
+  },
+  (st) => { s.linkState = st; renderLink(); },
+);
+
+function renderLink() {
+  const el = $('link-status');
+  const st = s.linkState;
+  if (st.state === 'verbunden') { el.textContent = `verbunden (${st.code})`; el.className = 'chip ok'; }
+  else if (s.localLink) { el.textContent = 'verbunden (dieses Gerät)'; el.className = 'chip ok'; }
+  else if (st.state === 'verbinde') { el.textContent = 'verbinde …'; el.className = 'chip'; }
+  else if (st.error) { el.textContent = 'nicht verbunden'; el.className = 'chip warn'; el.title = st.error; }
+  else { el.textContent = s.code ? `Code ${s.code} (gleiches Gerät)` : 'nicht verbunden'; el.className = 'chip'; }
+  if (st.error && !s.localLink) showMessage(st.error);
+}
+
+$('code').value = s.code;
+$('link-form').addEventListener('submit', (e) => {
+  e.preventDefault();
+  const code = $('code').value.trim();
+  if (!/^\d{4}$/.test(code)) { showMessage('Bitte den 4-stelligen Code vom iPad eingeben.'); return; }
+  s.code = code;
+  save();
+  link.connect(code);
+  $('code').blur();
+});
+if (s.code) link.connect(s.code);
+
+let msgTimer = null;
+function showMessage(text) {
+  const el = $('big-hit');
+  el.textContent = text;
+  el.style.fontSize = '18px';
+  el.style.background = 'rgba(40,44,52,0.95)';
+  el.hidden = false;
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { el.hidden = true; }, 4000);
+}
+
+// ---------- Kamera / Video ----------
+
+$('btn-camera').addEventListener('click', startCamera);
+$('file').addEventListener('change', (e) => {
+  const f = e.target.files[0];
+  if (!f) return;
+  video.srcObject = null;
+  video.src = URL.createObjectURL(f);
+  video.loop = true;
+  s.source = 'file';
+  video.play().catch(() => {});
+  video.addEventListener('loadedmetadata', afterVideoReady, { once: true });
+});
+
+async function startCamera() {
+  const err = $('start-error');
+  err.hidden = true;
+  if (!navigator.mediaDevices?.getUserMedia) {
+    err.textContent = 'Dieser Browser erlaubt keinen Kamerazugriff. Bitte die Seite in Safari über https öffnen.';
+    err.hidden = false;
+    return;
+  }
+  try {
+    const stream = await navigator.mediaDevices.getUserMedia({
+      audio: false,
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+    });
+    video.srcObject = stream;
+    s.track = stream.getVideoTracks()[0];
+    s.source = 'camera';
+    await video.play().catch(() => {});
+    if (video.readyState >= 1) afterVideoReady();
+    else video.addEventListener('loadedmetadata', afterVideoReady, { once: true });
+    keepAwake();
+  } catch (e) {
+    err.textContent = `Kamera nicht verfügbar: ${e.message}. In den Einstellungen Kamerazugriff für Safari erlauben.`;
+    err.hidden = false;
+  }
+}
+
+async function keepAwake() {
+  try { await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden && s.source === 'camera') keepAwake(); });
+
+function afterVideoReady() {
+  $('start').hidden = true;
+  setupZoom();
+  const c = s.calib;
+  if (c && c.vw === video.videoWidth && c.vh === video.videoHeight && c.points?.length === 4) startRun();
+  else startCalibration();
+}
+
+function setupZoom() {
+  const caps = s.track?.getCapabilities?.();
+  if (!caps || !caps.zoom) return;
+  const z = $('zoom');
+  z.min = caps.zoom.min; z.max = Math.min(caps.zoom.max, 10); z.step = caps.zoom.step || 0.1;
+  const cur = s.track.getSettings().zoom;
+  if (cur) z.value = cur;
+  if (s.calib?.zoom) applyZoom(s.calib.zoom);
+  z.oninput = () => applyZoom(Number(z.value));
+}
+function applyZoom(v) {
+  s.track?.applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {});
+  $('zoom').value = v;
+}
+function currentZoom() {
+  return s.track?.getSettings?.().zoom || null;
+}
+
+// ---------- Darstellung: Koordinaten zwischen Bild und Bildschirm ----------
+
+/** Wo liegt ein Bild der Größe mw x mh bei object-fit: contain im Element? */
+function fit(mw, mh) {
+  const r = stage.getBoundingClientRect();
+  const k = Math.min(r.width / mw, r.height / mh);
+  return { k, ox: (r.width - mw * k) / 2, oy: (r.height - mh * k) / 2, rect: r };
+}
+
+function sizeOverlay() {
+  const r = stage.getBoundingClientRect();
+  const dpr = window.devicePixelRatio || 1;
+  overlay.width = Math.round(r.width * dpr);
+  overlay.height = Math.round(r.height * dpr);
+  const ctx = overlay.getContext('2d');
+  ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+  ctx.clearRect(0, 0, r.width, r.height);
+  return ctx;
+}
+window.addEventListener('resize', () => { if (s.mode === 'calibrate') drawCalibration(); });
+
+/** Board-Drahtgitter zeichnen. toImage: Board -> Quellbild, f: Quellbild -> Bildschirm. */
+function drawBoard(ctx, toImage, f, color = 'rgba(255,230,0,0.9)') {
+  const P = (x, y) => { const p = applyH(toImage, x, y); return [f.ox + p.x * f.k, f.oy + p.y * f.k]; };
+  ctx.strokeStyle = color;
+  ctx.lineWidth = 1.2;
+  for (const r of [RING.bull, RING.outerBull, RING.tripleIn, RING.tripleOut, RING.doubleIn, RING.doubleOut]) {
+    ctx.beginPath();
+    for (let a = 0; a <= 72; a++) {
+      const t = (a / 72) * 2 * Math.PI;
+      const [x, y] = P(r * Math.sin(t), r * Math.cos(t));
+      if (a) ctx.lineTo(x, y); else ctx.moveTo(x, y);
+    }
+    ctx.stroke();
+  }
+  ctx.beginPath();
+  for (let k = 0; k < 20; k++) {
+    const t = ((k * 18 + 9) * Math.PI) / 180;
+    const [x0, y0] = P(RING.outerBull * Math.sin(t), RING.outerBull * Math.cos(t));
+    const [x1, y1] = P(RING.doubleOut * Math.sin(t), RING.doubleOut * Math.cos(t));
+    ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
+  }
+  ctx.stroke();
+  ctx.fillStyle = color;
+  ctx.font = '600 13px -apple-system, sans-serif';
+  ctx.textAlign = 'center';
+  ctx.textBaseline = 'middle';
+  SEGMENTS.forEach((n, k) => {
+    const t = (k * 18 * Math.PI) / 180;
+    const [x, y] = P(190 * Math.sin(t), 190 * Math.cos(t));
+    ctx.fillText(String(n), x, y);
+  });
+}
+
+// ---------- Kalibrierung ----------
+
+$('btn-calib').addEventListener('click', () => { stopRun(); startCalibration(); });
+$('btn-done').addEventListener('click', () => {
+  if (s.draft.length !== 4) return;
+  s.calib = { points: s.draft.map((p) => ({ ...p })), vw: video.videoWidth, vh: video.videoHeight, zoom: currentZoom() };
+  save();
+  startRun();
+});
+
+function startCalibration() {
+  s.mode = 'calibrate';
+  const c = s.calib;
+  s.draft = c && c.vw === video.videoWidth && c.vh === video.videoHeight ? c.points.map((p) => ({ ...p })) : [];
+  video.style.opacity = '1';
+  proc.hidden = true;
+  $('calib-help').hidden = false;
+  $('run-info').hidden = true;
+  $('btn-done').hidden = false;
+  $('btn-calib').hidden = true;
+  $('btn-reset').hidden = true;
+  $('btn-debug').hidden = true;
+  $('sens-wrap').hidden = true;
+  $('zoom-wrap').hidden = !s.track?.getCapabilities?.().zoom;
+  drawMiniBoard();
+  updateCalibText();
+  drawCalibration();
+}
+
+function updateCalibText() {
+  const n = s.draft.length;
+  $('btn-done').disabled = n !== 4;
+  $('calib-text').innerHTML = n < 4
+    ? `<b>Punkt ${n + 1} von 4:</b> Tippe auf die Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Rand des Double-Rings. Finger gedrückt halten und schieben zeigt eine Lupe.`
+    : 'Passt das gelbe Gitter auf die Drähte? Punkte lassen sich verschieben. Dann <b>Fertig</b>.';
+  drawMiniBoard();
+}
+
+/** Kleines Schema-Board mit dem gesuchten Punkt. */
+function drawMiniBoard() {
+  const svg = $('mini-board');
+  const n = Math.min(s.draft.length, 3);
+  const rings = [170, 162, 107, 99, 15.9].map((r) => `<circle r="${r}" fill="none" stroke="#a3abb6" stroke-width="3"/>`).join('');
+  const lines = Array.from({ length: 20 }, (_, k) => {
+    const t = ((k * 18 + 9) * Math.PI) / 180;
+    return `<line x1="${16 * Math.sin(t)}" y1="${-16 * Math.cos(t)}" x2="${170 * Math.sin(t)}" y2="${-170 * Math.cos(t)}" stroke="#a3abb6" stroke-width="2"/>`;
+  }).join('');
+  const nums = SEGMENTS.map((v, k) => {
+    const t = (k * 18 * Math.PI) / 180;
+    return `<text x="${190 * Math.sin(t)}" y="${-190 * Math.cos(t) + 9}" fill="#f3f4f6" font-size="26" text-anchor="middle">${v}</text>`;
+  }).join('');
+  const marks = CALIB_POINTS.map((p, i) => {
+    const active = s.draft.length < 4 && i === n;
+    const done = i < s.draft.length;
+    return `<circle cx="${p.x}" cy="${-p.y}" r="${active ? 18 : 10}" fill="${active ? '#c4262e' : done ? '#1f9d63' : 'none'}" stroke="#fff" stroke-width="3"/>`;
+  }).join('');
+  svg.innerHTML = rings + lines + nums + marks;
+}
+
+function drawCalibration() {
+  if (s.mode !== 'calibrate' || !video.videoWidth) return;
+  const ctx = sizeOverlay();
+  const f = fit(video.videoWidth, video.videoHeight);
+  if (s.draft.length === 4) {
+    const cal = calibrate(s.draft);
+    if (cal) drawBoard(ctx, cal.toImage, f);
+  }
+  s.draft.forEach((p, i) => {
+    const x = f.ox + p.x * f.k, y = f.oy + p.y * f.k;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 9, 0, 2 * Math.PI); ctx.stroke();
+    ctx.fillStyle = i === s.dragIndex ? '#c4262e' : '#1f9d63';
+    ctx.beginPath(); ctx.arc(x, y, 4, 0, 2 * Math.PI); ctx.fill();
+  });
+}
+
+function toVideoPoint(e) {
+  const f = fit(video.videoWidth, video.videoHeight);
+  const x = (e.clientX - f.rect.left - f.ox) / f.k;
+  const y = (e.clientY - f.rect.top - f.oy) / f.k;
+  return { x: Math.max(0, Math.min(video.videoWidth, x)), y: Math.max(0, Math.min(video.videoHeight, y)), f };
+}
+
+/** Lupe über dem Finger: zeigt den Bereich unter dem Finger vergrößert. */
+function showLoupe(e, p) {
+  const zoom = 4;
+  const size = loupe.width;
+  const ctx = loupe.getContext('2d');
+  const srcSize = size / zoom / Math.max(1, p.f.k);
+  ctx.clearRect(0, 0, size, size);
+  ctx.drawImage(video, p.x - srcSize / 2, p.y - srcSize / 2, srcSize, srcSize, 0, 0, size, size);
+  ctx.strokeStyle = '#ff2a2a';
+  ctx.lineWidth = 1.5;
+  ctx.beginPath();
+  ctx.moveTo(size / 2, 0); ctx.lineTo(size / 2, size);
+  ctx.moveTo(0, size / 2); ctx.lineTo(size, size / 2);
+  ctx.stroke();
+  const r = stage.getBoundingClientRect();
+  let lx = e.clientX - r.left - 80, ly = e.clientY - r.top - 200;
+  if (ly < 0) ly = e.clientY - r.top + 40;
+  loupe.style.left = `${Math.max(0, Math.min(r.width - 160, lx))}px`;
+  loupe.style.top = `${ly}px`;
+  loupe.hidden = false;
+}
+
+let pointerActive = false;
+stage.addEventListener('pointerdown', (e) => {
+  if (s.mode !== 'calibrate' || !video.videoWidth) return;
+  e.preventDefault();
+  pointerActive = true;
+  const p = toVideoPoint(e);
+  // Vorhandenen Punkt in der Nähe verschieben, sonst neuen setzen.
+  let best = null, bestD = 40 / p.f.k;
+  s.draft.forEach((q, i) => { const d = Math.hypot(q.x - p.x, q.y - p.y); if (d < bestD) { best = i; bestD = d; } });
+  if (best === null) {
+    if (s.draft.length >= 4) { pointerActive = false; return; }
+    s.draft.push({ x: p.x, y: p.y });
+    best = s.draft.length - 1;
+  }
+  s.dragIndex = best;
+  s.draft[best] = { x: p.x, y: p.y };
+  stage.setPointerCapture(e.pointerId);
+  showLoupe(e, p);
+  drawCalibration();
+  updateCalibText();
+});
+stage.addEventListener('pointermove', (e) => {
+  if (!pointerActive || s.dragIndex === null) return;
+  const p = toVideoPoint(e);
+  s.draft[s.dragIndex] = { x: p.x, y: p.y };
+  showLoupe(e, p);
+  drawCalibration();
+});
+const endPointer = () => {
+  if (!pointerActive) return;
+  pointerActive = false;
+  s.dragIndex = null;
+  loupe.hidden = true;
+  drawCalibration();
+  updateCalibText();
+};
+stage.addEventListener('pointerup', endPointer);
+stage.addEventListener('pointercancel', endPointer);
+
+// Während der Kalibrierung das Gitter regelmäßig neu zeichnen (Video läuft weiter).
+setInterval(() => { if (s.mode === 'calibrate' && !pointerActive) drawCalibration(); }, 500);
+
+// ---------- Erkennung ----------
+
+function startRun() {
+  s.mode = 'run';
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const pts = s.calib.points;
+  const full = calibrate(pts);
+  // Bildausschnitt rund ums Board (mit Rand für herausstehende Flights) = digitaler Zoom.
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let a = 0; a < 36; a++) {
+    const t = (a / 36) * 2 * Math.PI;
+    const p = applyH(full.toImage, 225 * Math.sin(t), 225 * Math.cos(t));
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  const mx = (x1 - x0) * 0.25, my = (y1 - y0) * 0.25;
+  x0 = Math.max(0, Math.floor(x0 - mx)); y0 = Math.max(0, Math.floor(y0 - my));
+  x1 = Math.min(vw, Math.ceil(x1 + mx)); y1 = Math.min(vh, Math.ceil(y1 + my));
+  const cw = x1 - x0, ch = y1 - y0;
+  const scale = Math.min(1.5, PROC_SIZE / Math.max(cw, ch));
+  const pw = Math.round(cw * scale), ph = Math.round(ch * scale);
+  const toProc = (p) => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale });
+  const cal = calibrate(pts.map(toProc));
+  const model = dartDirectionModel(cal.toImage, (vw / 2 - x0) * scale, (vh / 2 - y0) * scale);
+  const direction = model ? (x, y) => { const b = applyH(cal.toBoard, x, y); return model(b.x, b.y); } : null;
+  const roi = boardMask(cal.toBoard, pw, ph, 205);
+  proc.width = pw; proc.height = ph;
+  const ctx = proc.getContext('2d', { willReadFrequently: true });
+  const detector = new DartDetector(pw, ph, roi, { channels: 3, threshold: s.threshold, direction });
+  s.run = {
+    crop: { x0, y0, cw, ch }, scale, pw, ph, cal, detector, ctx,
+    planes: new Float32Array(3 * pw * ph), blurred: new Float32Array(3 * pw * ph), timer: null,
+  };
+  s.hits = [];
+
+  video.style.opacity = '0.01'; // nicht ausblenden, sonst hält Safari das Video an
+  proc.hidden = false;
+  $('calib-help').hidden = true;
+  $('run-info').hidden = false;
+  $('btn-done').hidden = true;
+  $('btn-calib').hidden = false;
+  $('btn-reset').hidden = false;
+  $('btn-debug').hidden = false;
+  $('sens-wrap').hidden = false;
+  $('zoom-wrap').hidden = true;
+  $('sens').value = 62 - s.threshold; // rechts = empfindlicher
+  renderHits();
+  loop();
+}
+
+function stopRun() {
+  if (s.run?.timer) clearTimeout(s.run.timer);
+  s.run = null;
+}
+
+$('btn-reset').addEventListener('click', () => {
+  if (!s.run) return;
+  s.run.detector.resetReference(s.run.blurred);
+  s.hits = [];
+  renderHits();
+});
+$('btn-debug').addEventListener('click', () => {
+  s.debug = !s.debug;
+  $('btn-debug').classList.toggle('active', s.debug);
+});
+$('sens').addEventListener('input', () => {
+  s.threshold = 62 - Number($('sens').value);
+  s.run?.detector.setOptions({ threshold: s.threshold });
+  save();
+});
+
+function loop() {
+  const r = s.run;
+  if (!r || s.mode !== 'run') return;
+  const t0 = performance.now();
+  if (video.readyState >= 2) {
+    r.ctx.drawImage(video, r.crop.x0, r.crop.y0, r.crop.cw, r.crop.ch, 0, 0, r.pw, r.ph);
+    const data = r.ctx.getImageData(0, 0, r.pw, r.ph).data;
+    toPlanar(data, r.pw, r.ph, r.planes);
+    blurPlanes(r.planes, r.pw, r.ph, 3, r.blurred);
+    const ev = r.detector.process(r.blurred, t0);
+    if (ev) { console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
+    drawRun();
+  }
+  const spent = performance.now() - t0;
+  r.timer = setTimeout(loop, Math.max(10, 1000 / FPS - spent));
+}
+
+let nextId = 1;
+function handleEvent(ev) {
+  const r = s.run;
+  if (ev.type === 'reset') {
+    s.hits = [];
+    renderHits();
+    return;
+  }
+  if (ev.type !== 'dart') return;
+  const b = applyH(r.cal.toBoard, ev.tip.x, ev.tip.y);
+  const sc = scoreAt(b.x, b.y);
+  const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b };
+  s.hits.push(hit);
+  if (s.hits.length > 6) s.hits.shift();
+  link.send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
+  flashHit(hit.label === '–' ? 'Daneben' : hit.label);
+  renderHits();
+}
+
+function flashHit(text) {
+  const el = $('big-hit');
+  el.textContent = text;
+  el.style.fontSize = '';
+  el.style.background = '';
+  el.hidden = false;
+  el.style.animation = 'none';
+  void el.offsetWidth;
+  el.style.animation = '';
+  clearTimeout(msgTimer);
+  msgTimer = setTimeout(() => { el.hidden = true; }, 1800);
+}
+
+function renderHits() {
+  const shown = s.hits.slice(-3);
+  $('hits').innerHTML = shown.length
+    ? shown.map((h) => `<span class="${h.acked ? 'sent' : 'pending'}" title="${h.acked ? 'im Spiel eingetragen' : 'noch nicht bestätigt'}">${h.label}</span>`).join(' · ')
+    : '<span class="pending">warte auf Dart …</span>';
+}
+
+function drawRun() {
+  const r = s.run;
+  const ctx = sizeOverlay();
+  const f = fit(r.pw, r.ph);
+  drawBoard(ctx, r.cal.toImage, f, 'rgba(255,230,0,0.45)');
+  if (s.debug && r.detector.lastDiff) {
+    // Geänderte Pixel der letzten Auswertung rot einfärben.
+    ctx.fillStyle = 'rgba(255,40,40,0.55)';
+    const m = r.detector.lastDiff;
+    const step = f.k;
+    for (let i = 0; i < m.length; i++) {
+      if (!m[i]) continue;
+      const x = i % r.pw, y = (i - x) / r.pw;
+      ctx.fillRect(f.ox + x * step, f.oy + y * step, Math.max(1, step), Math.max(1, step));
+    }
+  }
+  for (const h of s.hits.slice(-3)) {
+    const x = f.ox + h.tip.x * f.k, y = f.oy + h.tip.y * f.k;
+    ctx.strokeStyle = '#fff';
+    ctx.lineWidth = 2;
+    ctx.beginPath(); ctx.arc(x, y, 7, 0, 2 * Math.PI); ctx.stroke();
+    ctx.fillStyle = '#c4262e';
+    ctx.beginPath(); ctx.arc(x, y, 3.5, 0, 2 * Math.PI); ctx.fill();
+    ctx.font = '700 16px -apple-system, sans-serif';
+    ctx.textAlign = 'left';
+    ctx.lineWidth = 4;
+    ctx.strokeStyle = 'rgba(0,0,0,0.8)';
+    ctx.strokeText(h.label, x + 10, y - 10);
+    ctx.fillStyle = '#fff';
+    ctx.fillText(h.label, x + 10, y - 10);
+  }
+  const st = $('det-status');
+  const map = { bereit: ['bereit', 'chip ok'], Bewegung: ['Bewegung …', 'chip'], 'wartet auf Ruhe': ['prüfe …', 'chip'] };
+  const [txt, cls] = map[r.detector.status] || [r.detector.status, 'chip'];
+  st.textContent = txt;
+  st.className = cls;
+}
+
+renderLink();

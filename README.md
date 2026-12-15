@@ -14,6 +14,21 @@ Ein einfacher Dartzähler fürs iPad als Web-App. Läuft in Safari, lässt sich 
 - Spielerprofile mit gespeicherter Statistik (Average, 180er, High Finish, Checkout-Quote …)
 - Daten bleiben auf dem Gerät, Backup als Datei
 
+## Dart-Kamera (Test-Version)
+
+Ein zweites Gerät (z. B. iPhone) erkennt die Treffer per Kamera und trägt sie im Spiel auf dem iPad ein.
+
+1. iPad: im Spiel oben auf **Kamera** tippen. Es erscheint ein 4-stelliger Code.
+2. iPhone: `camera.html` öffnen (Link steht im Kamera-Fenster auf dem iPad), fest hinstellen (schräg seitlich unterhalb vom Board, ca. 1–1,5 m), **Kamera starten**.
+3. Kalibrieren: die vier Drahtkreuzungen am äußeren Double-Rand antippen (5/20 oben, 13/6 rechts, 17/3 unten, 8/11 links). Finger halten zeigt eine Lupe. Das gelbe Gitter muss auf den Drähten liegen.
+4. Code eingeben, **Verbinden**. Ab jetzt wird jeder neue Dart erkannt und an das iPad geschickt. Darts ziehen erkennt die Kamera selbst.
+
+So funktioniert es: Die Kamera vergleicht das Bild vor und nach jedem Wurf. Der neue Fleck ist der Dart; seine Spitze ist das Ende, das der Kamera abgewandt ist (die Richtung wird aus der Kalibrierung berechnet). Schatten werden herausgefiltert. Die Kalibrierung rechnet die Spitze auf das Board um und bestimmt das Feld.
+
+Verbindung: über WebRTC (PeerJS, liegt in `vendor/`). Der öffentliche PeerJS-Server vermittelt nur den Verbindungsaufbau, danach gehen nur die Treffer (kein Bild) direkt im WLAN von Gerät zu Gerät. Auf demselben Gerät (zwei Tabs) geht es auch ohne Internet.
+
+Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Video ausprobieren.
+
 ## Aufs iPad bringen
 
 1. Die GitHub-Pages-Adresse in Safari öffnen.
@@ -24,5 +39,5 @@ Ein einfacher Dartzähler fürs iPad als Web-App. Läuft in Safari, lässt sich 
 Reines HTML, CSS und JavaScript ohne Build-Schritt.
 
 - Lokal starten: `python3 -m http.server` im Ordner, dann `http://localhost:8000` öffnen
-- Tests der Spiellogik: `npm test` (Node 20+)
+- Tests der Spiellogik und Bilderkennung: `npm test` (Node 20+)
 - Nach Änderungen in `sw.js` die `VERSION` hochzählen, damit das iPad die neue Version lädt.

@@ -326,3 +326,16 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .mcell.closed { background: #e3f3ea; }
 .mcell.closed .msym { color: var(--green); }
 .mcell.dead { opacity: 0.45; }
+
+/* ---------- Dart-Kamera ---------- */
+.cam-dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  margin-left: 8px; vertical-align: middle; background: #b8bec7;
+}
+.cam-dot.on { background: var(--green); }
+.cam-dot.wait { background: #e0a100; }
+.cam-dot.err { background: var(--accent); }
+.cam-code { display: flex; align-items: baseline; gap: 14px; }
+.cam-code strong { font-size: 54px; letter-spacing: 8px; }
+.cam-steps { margin: 0; padding-left: 22px; line-height: 1.6; }
+.cam-steps strong { word-break: break-all; }

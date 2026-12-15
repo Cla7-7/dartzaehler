@@ -10,6 +10,7 @@ import {
   replayCutThroat, cutThroatStats, isTarget, isDead, TARGETS, profileMpr,
 } from './cricket.js';
 import * as store from './storage.js';
+import { ScorerLink } from './link.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -32,6 +33,7 @@ const ui = {
   message: null, // { text, kind } auf der Spieler-Seite
   tapped: null, // zuletzt getippte Taste im Spiel, leuchtet nach dem Neuzeichnen kurz auf
   newDart: null, // Index des gerade eingegebenen Darts, sein Feld springt kurz auf
+  camera: { state: 'aus', cameras: 0, error: null, code: '' }, // Verbindung zur Dart-Kamera
 };
 
 let game = store.loadGame();
@@ -131,6 +133,7 @@ function startGame(players) {
     startScore: ui.setup.startScore,
     doubleOut: ui.setup.doubleOut,
     lastPlayers: game.players,
+    camera: ui.camera.state !== 'aus',
   });
   persistGame();
   render();
@@ -180,6 +183,47 @@ function undo() {
   ui.mod = 1;
   persistGame();
   render();
+}
+
+// ---------- Dart-Kamera ----------
+
+// Die Kamera-Seite (camera.html, z. B. auf dem iPhone) schickt erkannte
+// Darts. Sie werden wie getippte Darts eingetragen und lassen sich genauso
+// korrigieren.
+let cameraLink = null;
+
+function startCameraLink() {
+  if (!cameraLink) {
+    cameraLink = new ScorerLink(onCameraMessage, (st) => {
+      const changed = st.state !== ui.camera.state || st.cameras !== ui.camera.cameras || st.error !== ui.camera.error;
+      ui.camera = st;
+      if (changed && (ui.screen === 'game' || ui.dialog === 'camera')) render();
+    });
+  }
+  cameraLink.start();
+  store.saveSettings({ ...store.loadSettings(), camera: true });
+}
+
+function stopCameraLink() {
+  cameraLink?.stop();
+  store.saveSettings({ ...store.loadSettings(), camera: false });
+}
+
+function onCameraMessage(msg, reply) {
+  if (!msg || msg.type !== 'dart') return;
+  const answer = (note) => reply({ type: 'ack', id: msg.id, note });
+  if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
+  const state = play(game);
+  if (state.finished) { answer('Spiel ist vorbei'); return; }
+  let seg = Number(msg.seg), mult = Number(msg.mult);
+  if (!isValidDart({ seg, mult })) return;
+  // Cut Throat: Felder außerhalb 15–20/Bull zählen als "kein Treffer".
+  if (isCT(game) && seg !== 0 && !isTarget(seg)) { seg = 0; mult = 1; }
+  if (seg === 0) mult = 1;
+  ui.editIndex = null;
+  ui.dialog = ui.dialog === 'camera' ? null : ui.dialog;
+  enterDart(seg, mult);
+  answer('');
 }
 
 function finishAndCommit() {
@@ -395,6 +439,7 @@ function renderGame() {
     <div class="topbar">
       <h1>${ct ? 'Cut Throat · wenigste Punkte gewinnen' : `${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}`}</h1>
       <span class="spacer"></span>
+      <button class="btn small" data-action="open-camera">Kamera${cameraBadge()}</button>
       <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
       <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
     </div>
@@ -416,7 +461,8 @@ function renderGame() {
   </div>
   ${state.finished ? renderResult(state) : ''}
   ${ui.dialog === 'history' ? renderHistory(state) : ''}
-  ${ui.dialog === 'abort' ? renderAbort() : ''}`;
+  ${ui.dialog === 'abort' ? renderAbort() : ''}
+  ${ui.dialog === 'camera' ? renderCamera() : ''}`;
 }
 
 function renderResultCT(state) {
@@ -505,6 +551,43 @@ function renderHistory(state) {
         <thead><tr><th>#</th>${state.players.map((p) => `<th style="text-align:left">${esc(p.name)}</th>`).join('')}</tr></thead>
         <tbody>${body}</tbody>
       </table></div>
+    </div>
+  </div>`;
+}
+
+function cameraBadge() {
+  const c = ui.camera;
+  if (c.state === 'aus') return '';
+  const cls = c.cameras > 0 ? 'on' : c.error ? 'err' : 'wait';
+  return `<span class="cam-dot ${cls}"></span>`;
+}
+
+function renderCamera() {
+  const c = ui.camera;
+  const on = c.state !== 'aus';
+  const url = new URL('camera.html', location.href).href;
+  let status = 'Aus';
+  if (on) {
+    if (c.cameras > 0) status = `<span class="ok">Kamera verbunden</span>`;
+    else if (c.error) status = `<span class="error">${esc(c.error)}</span>`;
+    else if (c.state === 'bereit') status = 'Warte auf die Kamera …';
+    else status = 'Verbinde …';
+  }
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="cam-title">
+    <div class="dialog narrow">
+      <h2 id="cam-title">Dart-Kamera</h2>
+      <p class="muted" style="margin:0">Erkannte Darts werden automatisch eingetragen. Falsche Werte korrigierst du wie gewohnt über das Antippen des Darts.</p>
+      ${on ? `<div class="cam-code"><span class="muted">Code</span><strong class="num">${esc(c.code)}</strong></div>` : ''}
+      <p style="margin:0">Status: ${status}</p>
+      <ol class="cam-steps">
+        <li>Auf dem iPhone in Safari öffnen: <a href="${esc(url)}" target="_blank"><strong>${esc(url)}</strong></a></li>
+        <li>iPhone fest hinstellen, Kamera starten und einmal kalibrieren.</li>
+        <li>Oben den Code eingeben und auf „Verbinden“ tippen.</li>
+      </ol>
+      <div class="row"><span class="spacer"></span>
+        ${on ? '<button class="btn" data-action="camera-off">Ausschalten</button>' : '<button class="btn primary" data-action="camera-on">Einschalten</button>'}
+        <button class="btn ${on ? 'primary' : ''}" data-action="close-dialog">Schließen</button>
+      </div>
     </div>
   </div>`;
 }
@@ -625,6 +708,9 @@ app.addEventListener('click', (e) => {
     case 'cancel-edit': ui.editIndex = null; break;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
+    case 'open-camera': ui.dialog = 'camera'; if (ui.camera.state === 'aus') startCameraLink(); break;
+    case 'camera-on': startCameraLink(); break;
+    case 'camera-off': stopCameraLink(); break;
     case 'close-dialog': ui.dialog = null; break;
     case 'abort': abortGame(); return;
     case 'play-again': playAgain(); return;
@@ -701,6 +787,9 @@ function exportBackup() {
 }
 
 render();
+
+// Kamera-Verbindung wieder aufnehmen, wenn sie beim letzten Mal an war.
+if (settings.camera) startCameraLink();
 
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
