@@ -16,15 +16,16 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Kamera wird vom iPad aus bedient (Kalibrierung, Training): das Handy lehnt an und soll nicht angefasst werden.
 
 ## Offene To-dos (Nutzer)
-1. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
-2. Trainingsdaten sammeln: 60–100 Darts markieren, im Kamera-Fenster exportieren, ZIP im Chat hochladen.
+1. Weitere Trainingsdaten mit Version 13 sammeln (erst dann lässt sich die Erkennung an echten Würfen nachrechnen).
+2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
-- Verbindung iPhone ↔ iPad über das Internet (PeerJS) auf echten Geräten.
+- Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
-- Trainingsmodus mit echten Würfen (Ausschnitte kommen an, Korrektur im Spiel).
+- „Ganzes Board“ und Vorher/Nachher-Bilder (Version 13) auf echten Geräten.
 
 ## Letzte Änderungen
+- 15.12. Training speichert Bilder vor/nach jedem Wurf; `tools/replay.py` rechnet die Erkennung damit nach (Version 13).
 - 15.12. Markieren: „Ganzes Board“, wenn der Ausschnitt den Dart verfehlt; Kalibrier-Fenster am iPad schließt, wenn am iPhone kalibriert wurde (Version 12).
 - 15.12. Stufe 1 widerrufen, wieder Pull Request mit Freigabe.
 - 15.12. Projekt auf STAND/BACKLOG/CLAUDE.md umgestellt, alter Projektstand unter `docs/archiv/`.

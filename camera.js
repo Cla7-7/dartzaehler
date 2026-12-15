@@ -468,6 +468,17 @@ function loop() {
     toPlanar(data, r.pw, r.ph, r.planes);
     blurPlanes(r.planes, r.pw, r.ph, 3, r.blurred);
     const ev = r.detector.process(r.blurred, t0);
+    if (ev?.type === 'dart' && s.training && r.lastQuiet) {
+      // Bilder vor und nach dem Wurf, genau wie die Erkennung sie sieht:
+      // damit lässt sich die Erkennung später an echten Würfen nachrechnen.
+      ev.frames = { before: r.lastQuiet, after: Uint8ClampedArray.from(data) };
+    }
+    // Letztes ruhiges Bild merken (entspricht dem Referenzbild der Erkennung).
+    if (ev || !r.detector.changing) {
+      if (!r.lastQuiet) r.lastQuiet = new Uint8ClampedArray(data.length);
+      if (ev?.frames) r.lastQuiet = new Uint8ClampedArray(data.length);
+      r.lastQuiet.set(data);
+    }
     if (ev) { console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
     drawRun();
   }
@@ -588,6 +599,14 @@ function renderTraining() {
 
 const BOARD_MAX = 900; // Kantenlänge des Ganz-Board-Bilds
 
+/** RGBA-Pixel als JPEG-dataURL (hohe Qualität, damit die Erkennung nachrechenbar bleibt). */
+function frameImage(pixels, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').putImageData(new ImageData(pixels, w, h), 0, 0);
+  return c.toDataURL('image/jpeg', 0.95);
+}
+
 /** Quadratisches Bild vom ganzen Board (Ausschnitt der Erkennung) als dataURL. */
 function boardImage(r) {
   const vw = video.videoWidth, vh = video.videoHeight;
@@ -621,6 +640,12 @@ function captureSample(ev, hit) {
   const k = size / side;
   // Zusätzlich das ganze Board, falls der Ausschnitt den Dart verfehlt.
   const board = boardImage(r);
+  const replay = ev.frames ? {
+    before: frameImage(ev.frames.before, r.pw, r.ph),
+    after: frameImage(ev.frames.after, r.pw, r.ph),
+    w: r.pw, h: r.ph, crop: r.crop, scale: r.scale, threshold: s.threshold,
+    tip: ev.tip, // Vorschlag in Pixeln dieser Bilder
+  } : null;
   const sent = link.send({
     type: 'sample',
     id: hit.id, // gleiche ID wie der Dart, damit das iPad ihn korrigieren kann
@@ -632,6 +657,7 @@ function captureSample(ev, hit) {
     video: { w: vw, h: vh },
     calib: s.calib?.points || null,
     board,
+    replay,
     time: Date.now(),
   });
   if (sent) s.sentSamples = (s.sentSamples || 0) + 1;

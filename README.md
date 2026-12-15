@@ -44,4 +44,5 @@ Reines HTML, CSS und JavaScript ohne Build-Schritt.
 
 - Lokal starten: `python3 -m http.server` im Ordner, dann `http://localhost:8000` öffnen
 - Tests der Spiellogik und Bilderkennung: `npm test` (Node 20+)
+- Erkennung an Trainingsdaten nachrechnen: Export entpacken, dann `python3 tools/replay.py <ordner>` (braucht Pillow), optional mit Einstellungen als JSON, z. B. `'{"refineTip": false}'`
 - Nach Änderungen in `sw.js` die `VERSION` hochzählen, damit das iPad die neue Version lädt.

@@ -235,9 +235,15 @@ async function saveTrainingSample(sample, tip) {
     label = dartLabel(dart);
   }
   const blob = await (await fetch(sample.image)).blob();
+  const rp = sample.replay;
+  const extra = rp ? {
+    before: await (await fetch(rp.before)).blob(),
+    after: await (await fetch(rp.after)).blob(),
+  } : null;
   await training.saveSample({
     id: `${sample.time}-${Math.random().toString(36).slice(2, 7)}`,
     image: blob,
+    extra,
     meta: {
       time: sample.time,
       isDart: !!tip,
@@ -250,6 +256,7 @@ async function saveTrainingSample(sample, tip) {
       video: sample.video,
       calib: sample.calib,
       view: sample.view || 'crop',
+      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip } : null,
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
