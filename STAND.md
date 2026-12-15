@@ -1,7 +1,7 @@
 # Stand Dartzähler – 15.12.2026
 
 ## Ziel & Sicherheitsstufe
-Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Sicherheitsstufe: noch offen, bis dahin Pull Request mit Freigabe (siehe `CLAUDE.md`).
+Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Sicherheitsstufe 1 (Spielwiese, siehe `CLAUDE.md`).
 
 ## Stack
 HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/), Daten nur lokal, Kamera-Kopplung per PeerJS.
@@ -16,9 +16,8 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Kamera wird vom iPad aus bedient (Kalibrierung, Training): das Handy lehnt an und soll nicht angefasst werden.
 
 ## Offene To-dos (Nutzer)
-1. Sicherheitsstufe festlegen (Karte im Chat).
-2. PR 4 (Kalibrierung am iPad) freigeben.
-3. Trainingsdaten sammeln: 60–100 Darts markieren, im Kamera-Fenster exportieren, ZIP im Chat hochladen.
+1. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
+2. Trainingsdaten sammeln: 60–100 Darts markieren, im Kamera-Fenster exportieren, ZIP im Chat hochladen.
 
 ## Live-Tests offen
 - Verbindung iPhone ↔ iPad über das Internet (PeerJS) auf echten Geräten.
@@ -26,6 +25,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Trainingsmodus mit echten Würfen (Ausschnitte kommen an, Korrektur im Spiel).
 
 ## Letzte Änderungen
+- 15.12. Sicherheitsstufe 1 gewählt.
 - 15.12. Projekt auf STAND/BACKLOG/CLAUDE.md umgestellt, alter Projektstand unter `docs/archiv/`.
 - 15.12. Kalibrierung und Training vom iPad aus steuerbar (Version 11, PR 4).
 - 15.12. Trainingsmodus: Ausschnitte ans iPad, Spitze markieren, ZIP-Export (Version 10).
