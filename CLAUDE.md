@@ -1,6 +1,6 @@
 # CLAUDE.md – Dartzähler
 
-**Sicherheitsstufe: 1 (Spielwiese), vom Nutzer am 15.12.2026 gewählt.** Claude darf Änderungen nach grünen Tests auf `main` bringen (= live auf GitHub Pages). Der Nutzer testet.
+**Sicherheitsstufe: Stufe 1 vom Nutzer am 15.12.2026 widerrufen.** Claude bringt nichts selbst auf `main`. Jede Änderung kommt als Pull Request, der Nutzer gibt den Merge per Entscheidungskarte frei.
 
 Daten: Alles bleibt lokal auf dem Gerät, es gibt keinen Server und keine Datenbank.
 
@@ -25,5 +25,5 @@ Zu Beginn jeder Sitzung `STAND.md` lesen. `BACKLOG.md` nur bei neuen Ideen.
 - Fragen an den Nutzer als Entscheidungskarten mit Empfehlung, eine nach der anderen.
 
 ## Wer macht was
-- Claude: Code, Tests, auf `main` bringen, `STAND.md` im selben Push aktualisieren.
-- Nutzer: live testen auf iPad und iPhone, Trainingsdaten sammeln und als ZIP hochladen. Am Handy nicht bei GitHub angemeldet.
+- Claude: Code, Tests, Pull Request, `STAND.md` im selben Push aktualisieren.
+- Nutzer: Merge freigeben, live testen auf iPad und iPhone, Trainingsdaten sammeln und als ZIP hochladen. Am Handy nicht bei GitHub angemeldet.
