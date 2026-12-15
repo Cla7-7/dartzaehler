@@ -347,3 +347,10 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .review-dialog h2 { font-size: 22px; margin: 0 0 4px; }
 .review-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .review-canvas { height: 100%; max-width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; touch-action: none; background: #000; }
+
+/* Kalibrierung am iPad */
+.calib-head { display: flex; gap: 14px; align-items: center; }
+.calib-head h2 { font-size: 22px; margin: 0 0 4px; }
+.calib-mini { width: 92px; height: 92px; flex: none; }
+.calib-dialog .review-canvas.calib-canvas { aspect-ratio: auto; height: auto; max-height: 100%; max-width: 100%; width: auto; }
+.calib-wait { margin: 0; }

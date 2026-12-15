@@ -112,6 +112,14 @@ export class ScorerLink {
     }).catch((e) => { this.error = e.message; this.emit(); });
   }
 
+  /** Nachricht an alle verbundenen Kameras schicken. Gibt die Anzahl zurück. */
+  send(msg) {
+    let n = 0;
+    for (const conn of this.conns) if (conn.open) { conn.send(msg); n++; }
+    if (this.bc && this.localSeen) { this.bc.postMessage({ ...msg, code: this.code }); n++; }
+    return n;
+  }
+
   stop() {
     this.peer?.destroy();
     this.peer = null;

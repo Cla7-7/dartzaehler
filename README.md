@@ -19,9 +19,9 @@ Ein einfacher Dartzähler fürs iPad als Web-App. Läuft in Safari, lässt sich 
 Ein zweites Gerät (z. B. iPhone) erkennt die Treffer per Kamera und trägt sie im Spiel auf dem iPad ein.
 
 1. iPad: im Spiel oben auf **Kamera** tippen. Es erscheint ein 4-stelliger Code.
-2. iPhone: `camera.html` öffnen (Link steht im Kamera-Fenster auf dem iPad), fest hinstellen (schräg seitlich unterhalb vom Board, ca. 1–1,5 m), **Kamera starten**.
-3. Kalibrieren: die vier Drahtkreuzungen am äußeren Double-Rand antippen (5/20 oben, 13/6 rechts, 17/3 unten, 8/11 links). Finger halten zeigt eine Lupe. Das gelbe Gitter muss auf den Drähten liegen.
-4. Code eingeben, **Verbinden**. Ab jetzt wird jeder neue Dart erkannt und an das iPad geschickt. Darts ziehen erkennt die Kamera selbst.
+2. iPhone: `camera.html` öffnen (Link steht im Kamera-Fenster auf dem iPad), Code eingeben, **Verbinden**, **Kamera starten**.
+3. iPhone hinstellen oder anlehnen (schräg seitlich unterhalb vom Board, ca. 1–1,5 m), das ganze Board muss im Bild sein.
+4. Kalibrieren am iPad: Es öffnet sich ein Standbild vom iPhone. Die vier Drahtkreuzungen am äußeren Double-Rand antippen (5/20 oben, 13/6 rechts, 17/3 unten, 8/11 links), beim Ziehen zeigt eine Lupe die Stelle. Das gelbe Gitter muss auf den Drähten liegen, dann **Übernehmen**. Ab jetzt wird jeder neue Dart erkannt. Darts ziehen erkennt die Kamera selbst.
 
 So funktioniert es: Die Kamera vergleicht das Bild vor und nach jedem Wurf. Der neue Fleck ist der Dart; seine Spitze ist das Ende, das der Kamera abgewandt ist (die Richtung wird aus der Kalibrierung berechnet). Schatten werden herausgefiltert. Die Kalibrierung rechnet die Spitze auf das Board um und bestimmt das Feld.
 
@@ -31,7 +31,7 @@ Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Vide
 
 ### Trainingsmodus
 
-Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Auf dem iPhone „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
+Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Im Kamera-Fenster am iPad (oder auf dem iPhone) „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
 
 ## Aufs iPad bringen
 

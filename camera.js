@@ -6,11 +6,12 @@
 //    geschickt. Darts ziehen wird automatisch erkannt.
 
 import {
-  CALIB_POINTS, RING, SEGMENTS, calibrate, applyH, boardMask, toPlanar, blurPlanes,
+  CALIB_POINTS, calibrate, applyH, boardMask, toPlanar, blurPlanes,
   DartDetector, dartDirectionModel, scoreAt,
 } from './vision.js';
 import { dartLabel } from './logic.js';
 import { CameraLink } from './link.js';
+import { drawBoard, miniBoardSVG } from './boardview.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -53,13 +54,22 @@ const s = {
 
 const link = new CameraLink(
   (msg) => {
+    if (msg.type === 'hello') { sendStatus(); return; }
+    if (msg.type === 'snap') { sendFrame(); return; }
+    if (msg.type === 'calib') { applyRemoteCalib(msg); return; }
+    if (msg.type === 'training') { setTraining(!!msg.on); return; }
     if (msg.type === 'ack') {
       if (s.linkState.state !== 'verbunden' && !s.localLink) { s.localLink = true; renderLink(); }
       const h = s.hits.find((x) => x.id === msg.id);
       if (h) { h.acked = true; h.note = msg.note || ''; renderHits(); }
     }
   },
-  (st) => { s.linkState = st; renderLink(); },
+  (st) => {
+    const was = s.linkState.state;
+    s.linkState = st;
+    renderLink();
+    if (st.state === 'verbunden' && was !== 'verbunden') sendStatus();
+  },
 );
 
 function renderLink() {
@@ -82,8 +92,60 @@ $('link-form').addEventListener('submit', (e) => {
   save();
   link.connect(code);
   $('code').blur();
+  setTimeout(sendStatus, 300);
 });
-if (s.code) link.connect(s.code);
+if (s.code) { link.connect(s.code); setTimeout(sendStatus, 300); }
+
+// ---------- Fernsteuerung vom iPad ----------
+// Das iPhone lehnt irgendwo an und soll nicht angefasst werden. Darum kann
+// das iPad ein Standbild anfordern, darauf kalibrieren und das Training
+// ein- und ausschalten.
+
+const FRAME_MAX = 1280; // längste Seite des Standbilds fürs iPad
+
+function sendStatus() {
+  if (!link.code) return;
+  link.send({
+    type: 'status',
+    mode: s.mode,
+    video: !!video.videoWidth,
+    calibrated: !!s.calib,
+    training: s.training,
+  });
+}
+
+function sendFrame() {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw) { sendStatus(); return; }
+  const k = Math.min(1, FRAME_MAX / Math.max(vw, vh));
+  const c = document.createElement('canvas');
+  c.width = Math.round(vw * k); c.height = Math.round(vh * k);
+  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
+  const pts = s.mode === 'calibrate' && s.draft.length === 4 ? s.draft
+    : s.calib && s.calib.vw === vw && s.calib.vh === vh ? s.calib.points : null;
+  link.send({
+    type: 'frame',
+    image: c.toDataURL('image/jpeg', 0.85),
+    w: c.width, h: c.height, vw, vh,
+    points: pts ? pts.map((p) => ({ x: p.x * k, y: p.y * k })) : null,
+    time: Date.now(),
+  });
+}
+
+function applyRemoteCalib(msg) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  if (!vw || !Array.isArray(msg.points) || msg.points.length !== 4) return;
+  const k = vw / msg.w; // Standbild -> Videopixel
+  const points = msg.points.map((p) => ({ x: Number(p.x) * k, y: Number(p.y) * k }));
+  if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !calibrate(points)) return;
+  stopRun();
+  s.calib = { points, vw, vh, zoom: currentZoom() };
+  s.draft = points.map((p) => ({ ...p }));
+  save();
+  startRun();
+  showMessage('Kalibrierung vom iPad übernommen.');
+  sendStatus();
+}
 
 let msgTimer = null;
 function showMessage(text) {
@@ -188,39 +250,6 @@ function sizeOverlay() {
 }
 window.addEventListener('resize', () => { if (s.mode === 'calibrate') drawCalibration(); });
 
-/** Board-Drahtgitter zeichnen. toImage: Board -> Quellbild, f: Quellbild -> Bildschirm. */
-function drawBoard(ctx, toImage, f, color = 'rgba(255,230,0,0.9)') {
-  const P = (x, y) => { const p = applyH(toImage, x, y); return [f.ox + p.x * f.k, f.oy + p.y * f.k]; };
-  ctx.strokeStyle = color;
-  ctx.lineWidth = 1.2;
-  for (const r of [RING.bull, RING.outerBull, RING.tripleIn, RING.tripleOut, RING.doubleIn, RING.doubleOut]) {
-    ctx.beginPath();
-    for (let a = 0; a <= 72; a++) {
-      const t = (a / 72) * 2 * Math.PI;
-      const [x, y] = P(r * Math.sin(t), r * Math.cos(t));
-      if (a) ctx.lineTo(x, y); else ctx.moveTo(x, y);
-    }
-    ctx.stroke();
-  }
-  ctx.beginPath();
-  for (let k = 0; k < 20; k++) {
-    const t = ((k * 18 + 9) * Math.PI) / 180;
-    const [x0, y0] = P(RING.outerBull * Math.sin(t), RING.outerBull * Math.cos(t));
-    const [x1, y1] = P(RING.doubleOut * Math.sin(t), RING.doubleOut * Math.cos(t));
-    ctx.moveTo(x0, y0); ctx.lineTo(x1, y1);
-  }
-  ctx.stroke();
-  ctx.fillStyle = color;
-  ctx.font = '600 13px -apple-system, sans-serif';
-  ctx.textAlign = 'center';
-  ctx.textBaseline = 'middle';
-  SEGMENTS.forEach((n, k) => {
-    const t = (k * 18 * Math.PI) / 180;
-    const [x, y] = P(190 * Math.sin(t), 190 * Math.cos(t));
-    ctx.fillText(String(n), x, y);
-  });
-}
-
 // ---------- Kalibrierung ----------
 
 $('btn-calib').addEventListener('click', () => { stopRun(); startCalibration(); });
@@ -250,36 +279,21 @@ function startCalibration() {
   drawMiniBoard();
   updateCalibText();
   drawCalibration();
+  sendStatus();
 }
 
 function updateCalibText() {
   const n = s.draft.length;
   $('btn-done').disabled = n !== 4;
   $('calib-text').innerHTML = n < 4
-    ? `<b>Punkt ${n + 1} von 4:</b> Tippe auf die Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Rand des Double-Rings. Finger gedrückt halten und schieben zeigt eine Lupe.`
+    ? `<b>Am besten am iPad kalibrieren:</b> dort im Kamera-Fenster „Am iPad kalibrieren“. Oder hier Punkt ${n + 1} von 4 antippen: Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Double-Rand.`
     : 'Passt das gelbe Gitter auf die Drähte? Punkte lassen sich verschieben. Dann <b>Fertig</b>.';
   drawMiniBoard();
 }
 
 /** Kleines Schema-Board mit dem gesuchten Punkt. */
 function drawMiniBoard() {
-  const svg = $('mini-board');
-  const n = Math.min(s.draft.length, 3);
-  const rings = [170, 162, 107, 99, 15.9].map((r) => `<circle r="${r}" fill="none" stroke="#a3abb6" stroke-width="3"/>`).join('');
-  const lines = Array.from({ length: 20 }, (_, k) => {
-    const t = ((k * 18 + 9) * Math.PI) / 180;
-    return `<line x1="${16 * Math.sin(t)}" y1="${-16 * Math.cos(t)}" x2="${170 * Math.sin(t)}" y2="${-170 * Math.cos(t)}" stroke="#a3abb6" stroke-width="2"/>`;
-  }).join('');
-  const nums = SEGMENTS.map((v, k) => {
-    const t = (k * 18 * Math.PI) / 180;
-    return `<text x="${190 * Math.sin(t)}" y="${-190 * Math.cos(t) + 9}" fill="#f3f4f6" font-size="26" text-anchor="middle">${v}</text>`;
-  }).join('');
-  const marks = CALIB_POINTS.map((p, i) => {
-    const active = s.draft.length < 4 && i === n;
-    const done = i < s.draft.length;
-    return `<circle cx="${p.x}" cy="${-p.y}" r="${active ? 18 : 10}" fill="${active ? '#c4262e' : done ? '#1f9d63' : 'none'}" stroke="#fff" stroke-width="3"/>`;
-  }).join('');
-  svg.innerHTML = rings + lines + nums + marks;
+  $('mini-board').innerHTML = miniBoardSVG(s.draft.length);
 }
 
 function drawCalibration() {
@@ -420,6 +434,7 @@ function startRun() {
   $('sens').value = 62 - s.threshold; // rechts = empfindlicher
   renderHits();
   loop();
+  sendStatus();
 }
 
 function stopRun() {
@@ -547,9 +562,17 @@ renderLink();
 
 const SAMPLE_MAX = 640; // Kantenlänge der Bildausschnitte
 
+function setTraining(on) {
+  s.training = on;
+  save();
+  renderTraining();
+  sendStatus();
+}
+
 $('btn-train').addEventListener('click', () => {
   s.training = !s.training;
   save();
+  sendStatus();
   renderTraining();
   if (s.training && s.linkState.state !== 'verbunden' && !s.localLink) {
     showMessage('Für das Training muss das iPad verbunden sein (Code oben eingeben).');

@@ -12,6 +12,7 @@ import {
 import * as store from './storage.js';
 import { ScorerLink } from './link.js';
 import { Reviewer } from './review.js';
+import { Calibrator } from './calib.js';
 import * as training from './training.js';
 import { calibrate, applyH, scoreAt } from './vision.js';
 
@@ -37,6 +38,7 @@ const ui = {
   tapped: null, // zuletzt getippte Taste im Spiel, leuchtet nach dem Neuzeichnen kurz auf
   newDart: null, // Index des gerade eingegebenen Darts, sein Feld springt kurz auf
   camera: { state: 'aus', cameras: 0, error: null, code: '' }, // Verbindung zur Dart-Kamera
+  camStatus: null, // letzter Zustand der Kamera: { mode, video, calibrated, training }
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
 };
 
@@ -267,7 +269,38 @@ async function saveTrainingSample(sample, tip) {
   render();
 }
 
+const calibrator = new Calibrator({
+  onSnap: () => cameraLink?.send({ type: 'snap' }),
+  onSend: (points, w, h) => cameraLink?.send({ type: 'calib', points, w, h }),
+  onClose: () => render(),
+});
+
+/** Kalibrierung am iPad starten: Standbild vom iPhone holen. */
+function startRemoteCalibration() {
+  if (!cameraLink?.send({ type: 'snap' })) return;
+  ui.dialog = null;
+  calibrator.open();
+  render();
+}
+
 function onCameraMessage(msg, reply) {
+  if (msg && msg.type === 'hello') return;
+  if (msg && msg.type === 'status') {
+    const before = ui.camStatus;
+    ui.camStatus = { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training };
+    // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
+    const waiting = msg.mode === 'calibrate' && msg.video;
+    if (waiting && !(before?.mode === 'calibrate' && before.video) && !calibrator.isOpen && !reviewer.isOpen) {
+      calibrator.open();
+      reply({ type: 'snap' });
+    }
+    render();
+    return;
+  }
+  if (msg && msg.type === 'frame') {
+    calibrator.setFrame(msg);
+    return;
+  }
   if (msg && msg.type === 'sample') {
     reviewer.add(msg);
     // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
@@ -637,6 +670,8 @@ function renderCamera() {
   const c = ui.camera;
   const on = c.state !== 'aus';
   const url = new URL('camera.html', location.href).href;
+  const camOk = on && c.cameras > 0;
+  const cs = ui.camStatus;
   let status = 'Aus';
   if (on) {
     if (c.cameras > 0) status = `<span class="ok">Kamera verbunden</span>`;
@@ -652,13 +687,18 @@ function renderCamera() {
       <p style="margin:0">Status: ${status}</p>
       <ol class="cam-steps">
         <li>Auf dem iPhone in Safari öffnen: <a href="${esc(url)}" target="_blank"><strong>${esc(url)}</strong></a></li>
-        <li>iPhone fest hinstellen, Kamera starten und einmal kalibrieren.</li>
-        <li>Oben den Code eingeben und auf „Verbinden“ tippen.</li>
+        <li>Oben den Code eingeben, auf „Verbinden“ und dann auf „Kamera starten“ tippen.</li>
+        <li>iPhone hinstellen, sodass das ganze Board im Bild ist. Kalibriert wird dann hier am iPad.</li>
       </ol>
+      ${camOk ? `<div class="row">
+        <button class="btn primary" data-action="cam-calib">Am iPad kalibrieren</button>
+        <span class="muted">${cs?.calibrated ? 'Kamera ist kalibriert.' : 'Kamera ist noch nicht kalibriert.'}</span>
+      </div>` : ''}
       <div class="train-box">
-        <strong>Trainingsmodus</strong>
-        <span class="muted">Auf dem iPhone „Training“ einschalten. Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele.</span>
+        <strong>Trainingsmodus${camOk && cs ? `: ${cs.training ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
+        <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele.</span>
         <div class="row">
+          ${camOk && cs ? `<button class="btn small ${cs.training ? '' : 'primary'}" data-action="cam-train">${cs.training ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
           <button class="btn small" data-action="train-export" ${ui.trainCount ? '' : 'disabled'}>Exportieren</button>
           <button class="btn small ghost" data-action="train-clear" ${ui.trainCount ? '' : 'disabled'}>Löschen</button>
         </div>
@@ -824,6 +864,10 @@ app.addEventListener('click', (e) => {
     case 'camera-on': startCameraLink(); break;
     case 'camera-off': stopCameraLink(); break;
     case 'open-review': reviewer.open(); break;
+    case 'cam-calib': startRemoteCalibration(); return;
+    case 'cam-train':
+      if (ui.camStatus) cameraLink?.send({ type: 'training', on: !ui.camStatus.training });
+      return;
     case 'train-export': exportTraining(); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;
     case 'train-clear-yes': training.clearSamples().then(() => { ui.trainCount = 0; ui.dialog = 'camera'; render(); }); return;
