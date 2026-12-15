@@ -1,0 +1,65 @@
+<!doctype html>
+<html lang="de">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black">
+  <meta name="apple-mobile-web-app-title" content="Dart-Kamera">
+  <meta name="theme-color" content="#111418">
+  <title>Dart-Kamera</title>
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/icon.svg" type="image/svg+xml">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="camera.css?v=10">
+</head>
+<body>
+  <header class="bar">
+    <a class="back" href="./">‹ Zähler</a>
+    <strong>Dart-Kamera</strong>
+    <span class="spacer"></span>
+    <span id="link-status" class="chip">nicht verbunden</span>
+    <form id="link-form" class="link-form">
+      <input id="code" inputmode="numeric" pattern="[0-9]*" maxlength="4" placeholder="Code" aria-label="Kopplungscode vom iPad">
+      <button class="btn" type="submit">Verbinden</button>
+    </form>
+  </header>
+
+  <main id="stage" class="stage">
+    <video id="video" playsinline muted autoplay></video>
+    <canvas id="proc" class="proc" hidden></canvas>
+    <canvas id="overlay" class="overlay"></canvas>
+    <canvas id="loupe" class="loupe" width="160" height="160" hidden></canvas>
+    <div id="start" class="center-box">
+      <h1>Automatische Treffererkennung</h1>
+      <p>Stell das Gerät fest hin, schräg seitlich unterhalb vom Board, etwa 1–1,5 m entfernt. Das ganze Board muss im Bild sein.</p>
+      <button class="btn big primary" id="btn-camera">Kamera starten</button>
+      <label class="btn big file">Video-Datei testen<input type="file" id="file" accept="video/*" hidden></label>
+      <p id="start-error" class="error" hidden></p>
+    </div>
+    <div id="big-hit" class="big-hit" hidden></div>
+  </main>
+
+  <footer class="bar bottom">
+    <div id="calib-help" class="calib-help" hidden>
+      <svg id="mini-board" viewBox="-200 -200 400 400" width="84" height="84" aria-hidden="true"></svg>
+      <span id="calib-text"></span>
+    </div>
+    <div id="run-info" class="run-info" hidden>
+      <span id="det-status" class="chip"></span>
+      <span id="hits" class="hits"></span>
+    </div>
+    <span class="spacer"></span>
+    <label id="zoom-wrap" class="slider" hidden>Zoom <input id="zoom" type="range" min="1" max="5" step="0.1" value="1"></label>
+    <label id="sens-wrap" class="slider" hidden>Empfindlichkeit <input id="sens" type="range" min="12" max="50" step="1" value="36"></label>
+    <button class="btn" id="btn-train" hidden>Training</button>
+    <span id="train-info" class="chip" hidden></span>
+    <button class="btn" id="btn-debug" hidden>Erkennung zeigen</button>
+    <button class="btn" id="btn-reset" hidden>Board ist leer</button>
+    <button class="btn" id="btn-calib" hidden>Kalibrieren</button>
+    <button class="btn primary" id="btn-done" hidden>Fertig</button>
+  </footer>
+  <script type="module" src="camera.js?v=10"></script>
+</body>
+</html>

@@ -326,3 +326,24 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .mcell.closed { background: #e3f3ea; }
 .mcell.closed .msym { color: var(--green); }
 .mcell.dead { opacity: 0.45; }
+
+/* ---------- Dart-Kamera ---------- */
+.cam-dot {
+  display: inline-block; width: 10px; height: 10px; border-radius: 50%;
+  margin-left: 8px; vertical-align: middle; background: #b8bec7;
+}
+.cam-dot.on { background: var(--green); }
+.cam-dot.wait { background: #e0a100; }
+.cam-dot.err { background: var(--accent); }
+.cam-code { display: flex; align-items: baseline; gap: 14px; }
+.cam-code strong { font-size: 54px; letter-spacing: 8px; }
+.cam-steps { margin: 0; padding-left: 22px; line-height: 1.6; }
+.cam-steps strong { word-break: break-all; }
+.train-box { display: flex; flex-direction: column; gap: 8px; padding: 12px 14px; border-radius: 12px; background: var(--panel2); }
+
+/* Spitzen markieren (Trainingsmodus) */
+.review-overlay { z-index: 30; }
+.review-dialog { width: min(760px, 100%); height: 100%; }
+.review-dialog h2 { font-size: 22px; margin: 0 0 4px; }
+.review-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
+.review-canvas { height: 100%; max-width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; touch-action: none; background: #000; }
