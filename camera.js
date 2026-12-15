@@ -28,7 +28,7 @@ const saved = (() => {
 })();
 function save() {
   localStorage.setItem(STORE_KEY, JSON.stringify({
-    calib: s.calib, threshold: s.threshold, code: s.code,
+    calib: s.calib, threshold: s.threshold, code: s.code, training: s.training,
   }));
 }
 
@@ -42,6 +42,8 @@ const s = {
   threshold: saved.threshold || 26,
   code: saved.code || '',
   debug: false,
+  training: !!saved.training, // Trainingsmodus: Spitzen nach jeder Aufnahme von Hand markieren
+  sentSamples: 0, // im Trainingsmodus ans iPad geschickte Ausschnitte
   run: null, // { crop, scale, pw, ph, cal, detector, ctx, timer }
   hits: [], // { seg, mult, label, tip, id, acked }
   linkState: { state: 'getrennt' },
@@ -241,6 +243,8 @@ function startCalibration() {
   $('btn-calib').hidden = true;
   $('btn-reset').hidden = true;
   $('btn-debug').hidden = true;
+  $('btn-train').hidden = true;
+  $('train-info').hidden = true;
   $('sens-wrap').hidden = true;
   $('zoom-wrap').hidden = !s.track?.getCapabilities?.().zoom;
   drawMiniBoard();
@@ -409,7 +413,9 @@ function startRun() {
   $('btn-calib').hidden = false;
   $('btn-reset').hidden = false;
   $('btn-debug').hidden = false;
+  $('btn-train').hidden = false;
   $('sens-wrap').hidden = false;
+  renderTraining();
   $('zoom-wrap').hidden = true;
   $('sens').value = 62 - s.threshold; // rechts = empfindlicher
   renderHits();
@@ -471,6 +477,7 @@ function handleEvent(ev) {
   link.send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
+  if (s.training) captureSample(ev, hit);
 }
 
 function flashHit(text) {
@@ -532,3 +539,60 @@ function drawRun() {
 }
 
 renderLink();
+
+// ---------- Trainingsmodus ----------
+// Nach jedem erkannten Dart wird ein vergrößerter Bildausschnitt ans iPad
+// geschickt. Dort tippt man die Spitze an; das iPad speichert die
+// Trainingsbeispiele. Das iPhone muss dafür nicht angefasst werden.
+
+const SAMPLE_MAX = 640; // Kantenlänge der Bildausschnitte
+
+$('btn-train').addEventListener('click', () => {
+  s.training = !s.training;
+  save();
+  renderTraining();
+  if (s.training && s.linkState.state !== 'verbunden' && !s.localLink) {
+    showMessage('Für das Training muss das iPad verbunden sein (Code oben eingeben).');
+  }
+});
+
+function renderTraining() {
+  $('btn-train').classList.toggle('active', s.training);
+  $('btn-train').textContent = s.training ? 'Training an' : 'Training';
+  $('train-info').hidden = !(s.training && s.mode === 'run');
+  $('train-info').textContent = `${s.sentSamples || 0} ans iPad`;
+}
+
+/** Bildausschnitt rund um den erkannten Dart aus dem vollen Kamerabild schneiden und senden. */
+function captureSample(ev, hit) {
+  const r = s.run;
+  const toVideo = (p) => ({ x: p.x / r.scale + r.crop.x0, y: p.y / r.scale + r.crop.y0 });
+  const tip = toVideo(ev.tip);
+  const center = toVideo({ x: ev.info.cx, y: ev.info.cy });
+  const len = ev.info.length / r.scale;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let side = Math.max(2.4 * Math.hypot(center.x - tip.x, center.y - tip.y) + 0.3 * len, 240);
+  side = Math.min(side, vw, vh);
+  let sx = (tip.x + center.x) / 2 - side / 2, sy = (tip.y + center.y) / 2 - side / 2;
+  sx = Math.max(0, Math.min(vw - side, sx));
+  sy = Math.max(0, Math.min(vh - side, sy));
+  const size = Math.round(Math.min(SAMPLE_MAX, side));
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
+  const k = size / side;
+  const sent = link.send({
+    type: 'sample',
+    id: hit.id, // gleiche ID wie der Dart, damit das iPad ihn korrigieren kann
+    image: c.toDataURL('image/jpeg', 0.88),
+    size,
+    guess: { x: +((tip.x - sx) * k).toFixed(1), y: +((tip.y - sy) * k).toFixed(1) },
+    guessLabel: hit.label,
+    box: { x: sx, y: sy, side },
+    video: { w: vw, h: vh },
+    calib: s.calib?.points || null,
+    time: Date.now(),
+  });
+  if (sent) s.sentSamples = (s.sentSamples || 0) + 1;
+  renderTraining();
+}

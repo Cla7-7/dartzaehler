@@ -29,6 +29,10 @@ Verbindung: über WebRTC (PeerJS, liegt in `vendor/`). Der öffentliche PeerJS-S
 
 Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Video ausprobieren.
 
+### Trainingsmodus
+
+Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Auf dem iPhone „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
+
 ## Aufs iPad bringen
 
 1. Die GitHub-Pages-Adresse in Safari öffnen.
