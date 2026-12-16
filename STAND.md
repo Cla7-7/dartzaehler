@@ -27,10 +27,12 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - KI-Spitzenerkennung auf dem iPhone: Ladezeit (ca. 25 MB beim ersten Mal) und Rechenzeit pro Dart.
 - Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
+- Auto-Zoom und Lagekontrolle (Version 21): Zoomt Safari am iPhone wirklich? Handy kurz in die Hand nehmen und wieder hinstellen.
 - Automatische Kalibrierung (Version 15) in Safari auf dem iPhone: Ladezeit beim ersten Mal (ca. 32 MB), Rechenzeit, Ergebnis.
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Auto-Zoom: nach dem Finden des Boards zoomt die Kamera heran (falls Safari Zoom erlaubt) und kalibriert neu. Lagekontrolle: wird das Handy bewegt, pausiert das Zählen und die Kamera kalibriert sich selbst neu; beim Start wird immer neu kalibriert (Version 21).
 - 16.12. Ansage nach Fabians Test: Summe als „Gesamt 140“ mit kurzer Pause; Fenster „Ansage“ mit Stimmenwahl (Premium/Erweitert zuerst), Tempo und Probe (Version 20).
 - 16.12. Sprachansage: iPad sagt jeden Dart an („Tripel 20“), am Ende der Aufnahme die Summe, „Überworfen“ und den Sieger. Taste „Ansage“ oben im Spiel schaltet Alle / Nur Kamera / Aus (`speech.js`, Version 19).
 - 16.12. Nach der automatischen Kalibrierung zeigt das iPad das Standbild mit gelbem Gitter zum Nachsehen („Passt“ oder Punkte verschieben) (Version 18).

@@ -14,6 +14,8 @@ import { dartLabel } from './logic.js';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
+import { zoomFactorFor } from './autocalib.js';
+import { printRegion, edges, matchShift, hasMoved } from './drift.js';
 import { loadTipNet, findTipNet } from './tipnet.js';
 
 const $ = (id) => document.getElementById(id);
@@ -221,16 +223,101 @@ async function startCamera() {
   }
 }
 
+// ---------- Lagekontrolle: Handy bewegt? ----------
+// Nach jeder großen Änderung (Darts gezogen, Handy in die Hand genommen),
+// alle 15 s und nach der Rückkehr in die App wird der Abdruck vom Board mit
+// dem aktuellen Bild verglichen. Hat sich das Bild verschoben, pausiert das
+// Zählen und die Kamera kalibriert sich neu, sobald sie wieder ruhig steht.
+
+let driftTimer = null;
+const printCanvas = document.createElement('canvas');
+
+/** Kantenbild des Board-Ausschnitts aus dem aktuellen Videobild. */
+function grabPrint(region) {
+  printCanvas.width = region.sw; printCanvas.height = region.sh;
+  const ctx = printCanvas.getContext('2d', { willReadFrequently: true });
+  ctx.drawImage(video, region.x0, region.y0, region.cw, region.ch, 0, 0, region.sw, region.sh);
+  return edges(ctx.getImageData(0, 0, region.sw, region.sh).data, region.sw, region.sh);
+}
+
+function scheduleDrift(ms) {
+  const r = s.run;
+  if (!r) return;
+  clearTimeout(r.driftCheck);
+  r.driftCheck = setTimeout(checkDrift, ms);
+}
+
+function checkDrift() {
+  const r = s.run;
+  if (!r?.print || r.paused || video.readyState < 2) return;
+  const p = r.print;
+  const m = matchShift(p.ref, grabPrint(p.region), p.region.sw, p.region.sh);
+  console.debug('[Kamera] Lage', m.dx, m.dy, m.best.toFixed(2), m.still.toFixed(2));
+  if (!hasMoved(m)) { p.moved = 0; return; }
+  // Zweimal hintereinander bestätigen (z. B. steht gerade jemand vor dem Board).
+  p.moved++;
+  if (p.moved < 2) { scheduleDrift(2000); return; }
+  recalibrateInRun();
+}
+
+/** Während des Spiels neu kalibrieren: Zählen pausiert, bis es geklappt hat. */
+async function recalibrateInRun() {
+  const r = s.run;
+  if (!r || r.recalibrating) return;
+  r.paused = true;
+  r.recalibrating = true;
+  renderHits();
+  showMessage('Kamera wurde bewegt. Zählen pausiert, kalibriere neu …');
+  send({ type: 'moved' });
+  const vw = video.videoWidth, vh = video.videoHeight;
+  let res;
+  try { res = await autoCalibrate(video, vw, vh); } catch (e) { res = { error: e.message }; }
+  if (s.run !== r) return; // inzwischen von Hand kalibriert
+  r.recalibrating = false;
+  if (res.points && video.videoWidth === vw) {
+    s.calib = { points: res.points.map((p) => ({ ...p })), vw, vh, zoom: currentZoom(), auto: true };
+    s.draft = res.points;
+    save();
+    stopRun();
+    startRun();
+    showMessage('Neu kalibriert, es geht weiter.');
+    send({ type: 'autocalib', ok: true, again: true, text: `${res.used} Punkte, ${res.rms.toFixed(1)} mm` });
+    return;
+  }
+  s.recalTries = (s.recalTries || 0) + 1;
+  if (s.recalTries < 6) {
+    // Board noch verdeckt oder Handy noch in der Hand: gleich nochmal.
+    showMessage(`Board noch nicht wiedergefunden (${res.error}). Neuer Versuch …`);
+    r.driftCheck = setTimeout(() => { if (s.run === r) recalibrateInRun(); }, 4000);
+    return;
+  }
+  // Klappt nicht: wie beim Start von Hand kalibrieren (am iPad).
+  stopRun();
+  startCalibration();
+  send({ type: 'autocalib', ok: false, text: res.error });
+}
+
 async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden && s.source === 'camera') keepAwake(); });
+document.addEventListener('visibilitychange', () => {
+  if (document.hidden || s.source !== 'camera') return;
+  keepAwake();
+  // Zurück in der App (z. B. nach einer Nachricht): Kamera läuft evtl. nicht mehr,
+  // und das Handy stand vielleicht kurz woanders.
+  if (s.track?.readyState === 'ended') { stopRun(); startCamera(); return; }
+  scheduleDrift(1500);
+});
 
 function afterVideoReady() {
   $('start').hidden = true;
   setupZoom();
+  // Immer neu kalibrieren: das Handy steht nach dem Start selten genau wie beim letzten Mal.
+  // Klappt es nicht, ist die alte Kalibrierung zum Nachschieben schon eingetragen.
+  // Testvideos behalten die gespeicherte Kalibrierung.
   const c = s.calib;
-  if (c && c.vw === video.videoWidth && c.vh === video.videoHeight && c.points?.length === 4) startRun();
+  const fits = c && c.vw === video.videoWidth && c.vh === video.videoHeight && c.points?.length === 4;
+  if (fits && s.source === 'file') startRun();
   else startCalibration(true);
 }
 
@@ -243,6 +330,12 @@ function setupZoom() {
   if (cur) z.value = cur;
   if (s.calib?.zoom) applyZoom(s.calib.zoom);
   z.oninput = () => applyZoom(Number(z.value));
+}
+/** Zoom setzen und warten, bis das Bild nachgezogen hat. */
+async function setZoom(v) {
+  try { await s.track?.applyConstraints({ advanced: [{ zoom: v }] }); } catch { /* egal */ }
+  $('zoom').value = v;
+  await new Promise((r) => setTimeout(r, 1200));
 }
 function applyZoom(v) {
   s.track?.applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {});
@@ -288,8 +381,29 @@ async function startAuto() {
   const step = (t) => { s.auto = t; updateCalibText(); };
   step('Suche das Board …');
   sendStatus();
-  let res;
-  try { res = await autoCalibrate(video, vw, vh, step); } catch (e) { res = { error: e.message }; }
+  const run = async () => { try { return await autoCalibrate(video, vw, vh, step); } catch (e) { return { error: e.message }; } };
+  let res = await run();
+  const zoom = s.track?.getCapabilities?.().zoom;
+  if (zoom && s.source === 'camera') {
+    const cur = currentZoom() || zoom.min || 1;
+    if (res.points) {
+      // Board gefunden: so nah heranzoomen, dass es (mit Surround) das Bild füllt, dann nochmal.
+      const want = Math.min(zoom.max, 6, cur * zoomFactorFor(calibrate(res.points).toImage, vw, vh));
+      if (want > cur * 1.1) {
+        step(`Zoome auf das Board (${want.toFixed(1)}x) …`);
+        await setZoom(want);
+        const again = await run();
+        if (again.points) res = again;
+        else { await setZoom(cur); res = await run(); }
+      }
+    } else if (cur > (zoom.min || 1) * 1.05) {
+      // Nicht gefunden, aber gezoomt: vielleicht ist das Board angeschnitten. Ganz heraus und nochmal.
+      step('Zoome heraus …');
+      await setZoom(zoom.min || 1);
+      const again = await run();
+      if (again.points) res = again; else await setZoom(cur);
+    }
+  }
   s.auto = null;
   s.autoError = res.error || null;
   if (s.mode !== 'calibrate' || video.videoWidth !== vw || video.videoHeight !== vh) { sendStatus(); return; }
@@ -299,7 +413,8 @@ async function startAuto() {
     save();
     startRun();
     showMessage('Board automatisch kalibriert.');
-    send({ type: 'autocalib', ok: true, text: `${res.used} Punkte, ${res.rms.toFixed(1)} mm` });
+    const z = currentZoom();
+    send({ type: 'autocalib', ok: true, text: `${res.used} Punkte, ${res.rms.toFixed(1)} mm${z && z > 1.05 ? `, Zoom ${z.toFixed(1)}x` : ''}` });
   } else {
     updateCalibText();
     drawCalibration();
@@ -498,10 +613,17 @@ function startRun() {
   startTipNet();
   loop();
   sendStatus();
+  // Abdruck fürs Erkennen, ob das Handy bewegt wird.
+  const region = printRegion(full.toImage, vw, vh);
+  s.run.print = { region, ref: grabPrint(region), moved: 0 };
+  s.recalTries = 0;
+  clearInterval(driftTimer);
+  driftTimer = setInterval(() => { if (s.run && !s.run.detector.changing) checkDrift(); }, 15000);
 }
 
 function stopRun() {
   if (s.run?.timer) clearTimeout(s.run.timer);
+  clearTimeout(s.run?.driftCheck);
   s.run = null;
 }
 
@@ -584,8 +706,10 @@ async function handleEventNow(ev) {
   if (ev.type === 'reset') {
     s.hits = [];
     renderHits();
+    scheduleDrift(800); // große Änderung: vielleicht wurde das Handy bewegt
     return;
   }
+  if (r.paused) return; // Handy wurde bewegt, Kalibrierung stimmt nicht mehr
   if (ev.type !== 'dart') return;
   ev.cvTip = ev.tip;
   let method = 'bild';
@@ -690,7 +814,7 @@ function drawRun() {
   }
   const st = $('det-status');
   const map = { bereit: ['bereit', 'chip ok'], Bewegung: ['Bewegung …', 'chip'], 'wartet auf Ruhe': ['prüfe …', 'chip'] };
-  const [txt, cls] = map[r.detector.status] || [r.detector.status, 'chip'];
+  const [txt, cls] = r.paused ? ['Kamera bewegt, pausiert …', 'chip warn'] : map[r.detector.status] || [r.detector.status, 'chip'];
   const net = { lädt: ' · KI lädt …', bereit: ' · KI', fehler: ' · ohne KI' }[s.net] || '';
   st.textContent = txt + net;
   st.className = cls;
