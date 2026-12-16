@@ -1,7 +1,8 @@
 // Kamera-Seite: erkennt geworfene Darts und schickt sie an den Zähler.
 //
 // 1. Kamera starten (oder zum Testen eine Video-Datei öffnen).
-// 2. Kalibrieren: vier Drahtkreuzungen am äußeren Double-Rand antippen.
+// 2. Kalibrieren: automatisch (Netze von dartscribe, autocalib.js) oder von
+//    Hand vier Drahtkreuzungen am äußeren Double-Rand antippen.
 // 3. Erkennung läuft: Jeder neue Dart wird ausgewertet und an das iPad
 //    geschickt. Darts ziehen wird automatisch erkannt.
 
@@ -12,6 +13,7 @@ import {
 import { dartLabel } from './logic.js';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
+import { autoCalibrate } from './autocalib-run.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -48,6 +50,7 @@ const s = {
   run: null, // { crop, scale, pw, ph, cal, detector, ctx, timer }
   hits: [], // { seg, mult, label, tip, id, acked }
   linkState: { state: 'getrennt' },
+  auto: null, // Text, solange die automatische Kalibrierung läuft
 };
 
 // ---------- Verbindung zum Zähler ----------
@@ -57,6 +60,7 @@ const link = new CameraLink(
     if (msg.type === 'hello') { sendStatus(); return; }
     if (msg.type === 'snap') { sendFrame(); return; }
     if (msg.type === 'calib') { applyRemoteCalib(msg); return; }
+    if (msg.type === 'autocalib') { if (video.videoWidth && !s.auto) { stopRun(); startCalibration(true); } return; }
     if (msg.type === 'training') { setTraining(!!msg.on); return; }
     if (msg.type === 'ack') {
       if (s.linkState.state !== 'verbunden' && !s.localLink) { s.localLink = true; renderLink(); }
@@ -110,6 +114,7 @@ function sendStatus() {
     mode: s.mode,
     video: !!video.videoWidth,
     calibrated: !!s.calib,
+    auto: !!s.auto,
     training: s.training,
   });
 }
@@ -208,7 +213,7 @@ function afterVideoReady() {
   setupZoom();
   const c = s.calib;
   if (c && c.vw === video.videoWidth && c.vh === video.videoHeight && c.points?.length === 4) startRun();
-  else startCalibration();
+  else startCalibration(true);
 }
 
 function setupZoom() {
@@ -253,6 +258,38 @@ window.addEventListener('resize', () => { if (s.mode === 'calibrate') drawCalibr
 // ---------- Kalibrierung ----------
 
 $('btn-calib').addEventListener('click', () => { stopRun(); startCalibration(); });
+$('btn-auto').addEventListener('click', () => { if (!s.auto) startAuto(); });
+
+/**
+ * Automatische Kalibrierung: Board im aktuellen Bild suchen. Klappt es, läuft
+ * die Erkennung sofort los. Sonst bleibt die Kalibrierung von Hand (iPad oder hier).
+ */
+async function startAuto() {
+  if (s.mode !== 'calibrate' || !video.videoWidth) return;
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const step = (t) => { s.auto = t; updateCalibText(); };
+  step('Suche das Board …');
+  sendStatus();
+  let res;
+  try { res = await autoCalibrate(video, vw, vh, step); } catch (e) { res = { error: e.message }; }
+  s.auto = null;
+  s.autoError = res.error || null;
+  if (s.mode !== 'calibrate' || video.videoWidth !== vw || video.videoHeight !== vh) { sendStatus(); return; }
+  if (res.points) {
+    s.draft = res.points;
+    s.calib = { points: res.points.map((p) => ({ ...p })), vw, vh, zoom: currentZoom(), auto: true };
+    save();
+    startRun();
+    showMessage('Board automatisch kalibriert.');
+    link.send({ type: 'autocalib', ok: true, text: `${res.used} Punkte, ${res.rms.toFixed(1)} mm` });
+  } else {
+    updateCalibText();
+    drawCalibration();
+    showMessage(`Board nicht automatisch erkannt: ${res.error}.`);
+    link.send({ type: 'autocalib', ok: false, text: res.error });
+    sendStatus();
+  }
+}
 $('btn-done').addEventListener('click', () => {
   if (s.draft.length !== 4) return;
   s.calib = { points: s.draft.map((p) => ({ ...p })), vw: video.videoWidth, vh: video.videoHeight, zoom: currentZoom() };
@@ -260,8 +297,10 @@ $('btn-done').addEventListener('click', () => {
   startRun();
 });
 
-function startCalibration() {
+/** auto: gleich automatisch kalibrieren (das iPad wartet dann, statt das Antippen anzubieten). */
+function startCalibration(auto = false) {
   s.mode = 'calibrate';
+  if (auto) s.auto = 'Suche das Board …';
   const c = s.calib;
   s.draft = c && c.vw === video.videoWidth && c.vh === video.videoHeight ? c.points.map((p) => ({ ...p })) : [];
   video.style.opacity = '1';
@@ -269,6 +308,7 @@ function startCalibration() {
   $('calib-help').hidden = false;
   $('run-info').hidden = true;
   $('btn-done').hidden = false;
+  $('btn-auto').hidden = false;
   $('btn-calib').hidden = true;
   $('btn-reset').hidden = true;
   $('btn-debug').hidden = true;
@@ -279,14 +319,17 @@ function startCalibration() {
   drawMiniBoard();
   updateCalibText();
   drawCalibration();
-  sendStatus();
+  if (auto) startAuto();
+  else sendStatus();
 }
 
 function updateCalibText() {
   const n = s.draft.length;
-  $('btn-done').disabled = n !== 4;
-  $('calib-text').innerHTML = n < 4
-    ? `<b>Am besten am iPad kalibrieren:</b> dort im Kamera-Fenster „Am iPad kalibrieren“. Oder hier Punkt ${n + 1} von 4 antippen: Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Double-Rand.`
+  $('btn-done').disabled = n !== 4 || !!s.auto;
+  $('btn-auto').disabled = !!s.auto;
+  $('calib-text').innerHTML = s.auto ? `<b>Automatische Kalibrierung:</b> ${s.auto}`
+    : n < 4
+    ? `${s.autoError ? '<b>Board nicht automatisch erkannt.</b> Nochmal mit „Automatisch“ (ganzes Board im Bild, Licht an) oder' : 'Mit „Automatisch“ kalibrieren oder'} am iPad im Kamera-Fenster „Von Hand“. Oder hier Punkt ${n + 1} von 4 antippen: Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Double-Rand.`
     : 'Passt das gelbe Gitter auf die Drähte? Punkte lassen sich verschieben. Dann <b>Fertig</b>.';
   drawMiniBoard();
 }
@@ -424,6 +467,7 @@ function startRun() {
   $('calib-help').hidden = true;
   $('run-info').hidden = false;
   $('btn-done').hidden = true;
+  $('btn-auto').hidden = true;
   $('btn-calib').hidden = false;
   $('btn-reset').hidden = false;
   $('btn-debug').hidden = false;

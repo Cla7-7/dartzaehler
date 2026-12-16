@@ -273,6 +273,7 @@ const calibrator = new Calibrator({
   onSnap: () => cameraLink?.send({ type: 'snap' }),
   onSend: (points, w, h) => cameraLink?.send({ type: 'calib', points, w, h }),
   onClose: () => render(),
+  onAuto: () => { if (cameraLink?.send({ type: 'autocalib' })) showToast('Kamera sucht das Board …'); },
 });
 
 /** Kalibrierung am iPad starten: Standbild vom iPhone holen. */
@@ -287,14 +288,19 @@ function onCameraMessage(msg, reply) {
   if (msg && msg.type === 'hello') return;
   if (msg && msg.type === 'status') {
     const before = ui.camStatus;
-    ui.camStatus = { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training };
+    ui.camStatus = { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training, auto: !!msg.auto };
     // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
-    const waiting = msg.mode === 'calibrate' && msg.video;
-    if (waiting && !(before?.mode === 'calibrate' && before.video) && !calibrator.isOpen && !reviewer.isOpen) {
+    // Solange es sich selbst kalibriert, abwarten.
+    const isWaiting = (st) => st?.mode === 'calibrate' && st.video && !st.auto;
+    if (isWaiting(ui.camStatus) && !isWaiting(before) && !calibrator.isOpen && !reviewer.isOpen) {
       calibrator.open();
       reply({ type: 'snap' });
     }
     render();
+    return;
+  }
+  if (msg && msg.type === 'autocalib') {
+    showToast(msg.ok ? 'Kamera hat sich automatisch kalibriert.' : `Automatische Kalibrierung klappte nicht (${msg.text}). Bitte die 4 Punkte antippen.`);
     return;
   }
   if (msg && msg.type === 'frame') {
@@ -691,7 +697,8 @@ function renderCamera() {
         <li>iPhone hinstellen, sodass das ganze Board im Bild ist. Kalibriert wird dann hier am iPad.</li>
       </ol>
       ${camOk ? `<div class="row">
-        <button class="btn primary" data-action="cam-calib">Am iPad kalibrieren</button>
+        <button class="btn primary" data-action="cam-auto">Automatisch kalibrieren</button>
+        <button class="btn" data-action="cam-calib">Von Hand</button>
         <span class="muted">${cs?.calibrated ? 'Kamera ist kalibriert.' : 'Kamera ist noch nicht kalibriert.'}</span>
       </div>` : ''}
       <div class="train-box">
@@ -865,6 +872,7 @@ app.addEventListener('click', (e) => {
     case 'camera-off': stopCameraLink(); break;
     case 'open-review': reviewer.open(); break;
     case 'cam-calib': startRemoteCalibration(); return;
+    case 'cam-auto': calibrator.onAuto(); return;
     case 'cam-train':
       if (ui.camStatus) cameraLink?.send({ type: 'training', on: !ui.camStatus.training });
       return;

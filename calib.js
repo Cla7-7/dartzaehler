@@ -6,8 +6,9 @@ import { drawBoard, miniBoardSVG } from './boardview.js';
 
 export class Calibrator {
   /** onSend(points, w, h) schickt die Punkte (Standbild-Pixel), onSnap() fordert ein neues Bild an. */
-  constructor({ onSend, onSnap, onClose }) {
+  constructor({ onSend, onSnap, onClose, onAuto }) {
     this.onSend = onSend;
+    this.onAuto = onAuto;
     this.onSnap = onSnap;
     this.onClose = onClose;
     this.el = null;
@@ -52,6 +53,7 @@ export class Calibrator {
         <div class="row">
           <button class="btn ghost" data-cb="close">Abbrechen</button>
           <button class="btn" data-cb="snap">Neues Bild</button>
+          <button class="btn" data-cb="auto">Automatisch</button>
           <button class="btn" data-cb="undo">Letzten Punkt löschen</button>
           <span class="spacer"></span>
           <button class="btn primary" data-cb="send">Übernehmen</button>
@@ -65,6 +67,7 @@ export class Calibrator {
       if (!b || b.disabled) return;
       const a = b.dataset.cb;
       if (a === 'close') this.close();
+      else if (a === 'auto') { this.onAuto?.(); this.close(); }
       else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(); }
       else if (a === 'undo') { this.points.pop(); this.render(); }
       else if (a === 'send' && this.points.length === 4 && this.frame) {
