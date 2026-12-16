@@ -16,15 +16,20 @@ export class Calibrator {
     this.frame = null;
     this.points = [];
     this.drag = null; // { index, pointer: {x,y} }
+    this.auto = null; // Text, wenn die Kamera sich selbst kalibriert hat
+    this.dirty = false; // Punkte von Hand verändert
   }
 
   get isOpen() { return !!this.el; }
 
-  /** Fenster öffnen und auf das Standbild warten. */
-  /** cam: Kennung der Kamera, die kalibriert wird. */
-  open(cam = null) {
+  /**
+   * Fenster öffnen und auf das Standbild warten. cam: Kennung der Kamera.
+   * auto: Text, wenn die Kamera sich gerade selbst kalibriert hat (dann nur nachsehen).
+   */
+  open(cam = null, { auto = null } = {}) {
     if (this.el && cam && this.cam && cam !== this.cam) return;
     if (cam) this.cam = cam;
+    if (auto !== null) { this.auto = auto; this.dirty = false; }
     this.build();
     this.render();
   }
@@ -74,7 +79,8 @@ export class Calibrator {
       if (a === 'close') this.close();
       else if (a === 'auto') { const cam = this.cam; this.close(); this.onAuto?.(cam); }
       else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(this.cam); }
-      else if (a === 'undo') { this.points.pop(); this.render(); }
+      else if (a === 'undo') { this.points.pop(); this.dirty = true; this.render(); }
+      else if (a === 'send' && this.auto !== null && !this.dirty) this.close(); // automatische Kalibrierung passt
       else if (a === 'send' && this.points.length === 4 && this.frame) {
         this.onSend(this.points, this.frame.w, this.frame.h, this.cam);
         this.close();
@@ -98,6 +104,7 @@ export class Calibrator {
         this.points.push(p);
         index = this.points.length - 1;
       }
+      this.dirty = true;
       this.drag = { index, start: p, origin: { ...this.points[index] } };
       this.render();
     });
@@ -120,10 +127,13 @@ export class Calibrator {
     this.el.querySelector('#cb-title').textContent = `Kamera kalibrieren${name ? ` · ${name}` : ''}`;
     this.el.querySelector('.calib-mini').innerHTML = miniBoardSVG(n, '#8b93a1', '#333');
     this.el.querySelector('.calib-text').innerHTML = !this.frame ? 'Das iPhone schickt gleich ein Bild vom Board.'
-      : n < 4
+      : this.auto !== null && !this.dirty && n === 4
+        ? `<b>Automatisch kalibriert</b>${this.auto ? ` (${this.auto})` : ''}. Liegt das gelbe Gitter auf den Drähten? Dann <b>Passt</b>. Sonst Punkte mit dem Finger verschieben und <b>Übernehmen</b>.`
+        : n < 4
         ? `<b>Punkt ${n + 1} von 4:</b> Tippe auf die Stelle, wo der Draht <b>${CALIB_POINTS[n].label}</b> auf den äußeren Draht des Double-Rings trifft (roter Punkt im Schema).`
         : 'Liegt das gelbe Gitter auf den Drähten des Boards? Punkte kannst du mit dem Finger verschieben. Dann <b>Übernehmen</b>.';
     this.el.querySelector('[data-cb="send"]').disabled = !(this.frame && n === 4);
+    this.el.querySelector('[data-cb="send"]').textContent = this.auto !== null && !this.dirty ? 'Passt' : 'Übernehmen';
     this.el.querySelector('[data-cb="undo"]').disabled = !n;
     this.el.querySelector('.calib-wait').hidden = !!this.frame;
     this.canvas.hidden = !this.frame;
@@ -172,6 +182,8 @@ export class Calibrator {
 
   close() {
     this.cam = null;
+    this.auto = null;
+    this.dirty = false;
     this.el?.remove();
     this.el = null;
     this.frame = null;
