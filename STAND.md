@@ -1,4 +1,4 @@
-# Stand Dartzähler – 15.12.2026
+# Stand Dartzähler – 16.12.2026
 
 ## Ziel & Sicherheitsstufe
 Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Stufe 1 widerrufen: Änderungen nur per Pull Request mit Freigabe (siehe `CLAUDE.md`).
@@ -14,6 +14,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Treffer per Bildvergleich, Spitze später per kleinem KI-Modell: Bildvergleich allein trifft am Draht oft das Nachbarfeld (13/21 im Video).
 - Trainingsdaten live beim Spielen sammeln, Spitze am iPad markieren: kein Filmen und Notieren nötig.
 - Kamera wird vom iPad aus bedient (Kalibrierung, Training): das Handy lehnt an und soll nicht angefasst werden.
+- Kalibrierung automatisch mit den Netzen von dartscribe (`models/`, AGPL-3.0, nur ONNX), 4-Punkt-Kalibrierung bleibt als Rückfall: an Fabians Fotos und Videos 79–81 von 81 Punkten, ca. 1,3 mm Restfehler.
 
 ## Offene To-dos (Nutzer)
 1. Weitere Trainingsdaten mit Version 13 sammeln (erst dann lässt sich die Erkennung an echten Würfen nachrechnen).
@@ -22,9 +23,11 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 ## Live-Tests offen
 - Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
+- Automatische Kalibrierung (Version 15) in Safari auf dem iPhone: Ladezeit beim ersten Mal (ca. 32 MB), Rechenzeit, Ergebnis.
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Automatische Kalibrierung: Kamera findet Bull und Drahtkreuzungen (dartscribe, ONNX Runtime Web) und kalibriert sich nach dem Start selbst; am iPad „Automatisch kalibrieren“ oder „Von Hand“ (Version 15).
 - 16.12. Zwei Handys gleichzeitig im Trainingsmodus: jede Kamera hat eine Kennung, die erste zählt im Spiel, weitere liefern nur Trainingsbilder; Kalibrierung am iPad pro Kamera (Version 14).
 - 15.12. Training speichert Bilder vor/nach jedem Wurf; `tools/replay.py` rechnet die Erkennung damit nach (Version 13).
 - 15.12. Markieren: „Ganzes Board“, wenn der Ausschnitt den Dart verfehlt; Kalibrier-Fenster am iPad schließt, wenn am iPhone kalibriert wurde (Version 12).

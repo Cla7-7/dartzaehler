@@ -21,13 +21,15 @@ Ein zweites Gerät (z. B. iPhone) erkennt die Treffer per Kamera und trägt sie 
 1. iPad: im Spiel oben auf **Kamera** tippen. Es erscheint ein 4-stelliger Code.
 2. iPhone: `camera.html` öffnen (Link steht im Kamera-Fenster auf dem iPad), Code eingeben, **Verbinden**, **Kamera starten**.
 3. iPhone hinstellen oder anlehnen (schräg seitlich unterhalb vom Board, ca. 1–1,5 m), das ganze Board muss im Bild sein.
-4. Kalibrieren am iPad: Es öffnet sich ein Standbild vom iPhone. Die vier Drahtkreuzungen am äußeren Double-Rand antippen (5/20 oben, 13/6 rechts, 17/3 unten, 8/11 links), beim Ziehen zeigt eine Lupe die Stelle. Das gelbe Gitter muss auf den Drähten liegen, dann **Übernehmen**. Ab jetzt wird jeder neue Dart erkannt. Darts ziehen erkennt die Kamera selbst.
+4. Kalibrieren: Die Kamera sucht das Board nach dem Start selbst (Bull und Drahtkreuzungen, dauert einige Sekunden, beim ersten Mal werden ca. 32 MB geladen). Klappt das nicht, öffnet sich am iPad ein Standbild vom iPhone. Die vier Drahtkreuzungen am äußeren Double-Rand antippen (5/20 oben, 13/6 rechts, 17/3 unten, 8/11 links), beim Ziehen zeigt eine Lupe die Stelle. Das gelbe Gitter muss auf den Drähten liegen, dann **Übernehmen**. Ab jetzt wird jeder neue Dart erkannt. Darts ziehen erkennt die Kamera selbst.
 
 So funktioniert es: Die Kamera vergleicht das Bild vor und nach jedem Wurf. Der neue Fleck ist der Dart; seine Spitze ist das Ende, das der Kamera abgewandt ist (die Richtung wird aus der Kalibrierung berechnet). Schatten werden herausgefiltert. Die Kalibrierung rechnet die Spitze auf das Board um und bestimmt das Feld.
 
 Verbindung: über WebRTC (PeerJS, liegt in `vendor/`). Der öffentliche PeerJS-Server vermittelt nur den Verbindungsaufbau, danach gehen nur die Treffer (kein Bild) direkt im WLAN von Gerät zu Gerät. Auf demselben Gerät (zwei Tabs) geht es auch ohne Internet.
 
 Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Video ausprobieren.
+
+Automatische Kalibrierung: nutzt die Netze von [dartscribe](https://huggingface.co/geforcefan/dartscribe) (AGPL-3.0, Dateien und Lizenz in `models/`) mit ONNX Runtime Web (`vendor/ort/`, MIT). Alles läuft auf dem iPhone, es geht kein Bild ins Internet.
 
 ### Trainingsmodus
 
