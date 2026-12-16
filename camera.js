@@ -715,16 +715,17 @@ function loop() {
 }
 
 let nextId = 1;
+const NET_FRAMES = 3; // so viele Bilder nach dem Einschlag wertet das Netz aus
 const NET_SURE = 0.5; // ab dieser Netz-Sicherheit gilt die kleine Unsicherheit
 const NET_WEAK = 0.3; // darunter fragt das iPad nach
 const TIP_PX_NET = 6;
 const TIP_PX_NET_UNSURE = 9;
 const TIP_PX_CV = 20;
-const ALT_MIN_SHARE = 0.1;
+const ALT_MIN_SHARE = 0.1; // zweites Feld muss so viel der Umgebung ausmachen, sonst keine Nachfrage
 const COMPACT_RADIUS = 220; // Suchradius um einen kurzen Fleck (etwa eine Dart-Länge)
 const COMPACT_CONE = 0.95; // Spitze höchstens ca. 18° neben der erwarteten Dart-Richtung
 const COMPACT_MIN_SCORE = 0.3; // kurzer Fleck: Netz muss sich sicherer sein
-const KNOWN_PX = 14; // so nah an einer schon erkannten Spitze: derselbe Dart // zweites Feld muss so viel der Umgebung ausmachen, sonst keine Nachfrage
+const KNOWN_PX = 14; // so nah an einer schon erkannten Spitze: derselbe Dart
 
 /** Mittel mehrerer Netz-Funde (Median je Achse, robust gegen einen Ausreißer). */
 function averageTips(list) {
