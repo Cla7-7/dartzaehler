@@ -58,3 +58,13 @@ test('Markier-Zoom: Punkt unter den Fingern bleibt, Bild füllt das Feld', async
   const e = pinchView({ z: 2, ox: 0, oy: 0 }, { x: 0, y: 0 }, { x: 500, y: 500 }, 1, 900);
   assert.deepEqual(e, { z: 2, ox: 0, oy: 0 });
 });
+
+test('Nachfrage: drittes Feld nur, wenn es genug Anteil hat oder unsicher', async () => {
+  const { pickChoices } = await import('../ask.js');
+  const opts = [{ seg: 20, mult: 1, share: 0.6 }, { seg: 1, mult: 1, share: 0.3 }, { seg: 5, mult: 1, share: 0.08 }, { seg: 18, mult: 1, share: 0.02 }];
+  assert.deepEqual(pickChoices(opts, 'draht').map((d) => d.seg), [20, 1, 5]);
+  const weak = opts.map((o, i) => (i === 2 ? { ...o, share: 0.02 } : o));
+  assert.deepEqual(pickChoices(weak, 'draht').map((d) => d.seg), [20, 1]);
+  assert.deepEqual(pickChoices(weak, 'unsicher').map((d) => d.seg), [20, 1, 5]);
+  assert.deepEqual(pickChoices([], 'draht'), []);
+});
