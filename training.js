@@ -25,7 +25,7 @@ async function tx(mode, fn) {
   });
 }
 
-/** Ein Beispiel speichern: { id, image (Blob), meta }. */
+/** Ein Beispiel speichern: { id, image (Blob), extra ({ name: Blob } | null), meta }. */
 export function saveSample(sample) {
   return tx('readwrite', (s) => s.put(sample));
 }
@@ -125,7 +125,14 @@ export async function exportZip() {
   for (const s of samples) {
     const name = `images/${s.id}.jpg`;
     files.push({ name, data: new Uint8Array(await s.image.arrayBuffer()) });
-    labels.push({ file: name, ...s.meta });
+    const entry = { file: name, ...s.meta };
+    // Bilder vor/nach dem Wurf zum Nachrechnen der Erkennung.
+    for (const [key, blob] of Object.entries(s.extra || {})) {
+      const extraName = `frames/${s.id}-${key}.jpg`;
+      files.push({ name: extraName, data: new Uint8Array(await blob.arrayBuffer()) });
+      entry[key] = extraName;
+    }
+    labels.push(entry);
   }
   files.push({
     name: 'labels.json',
