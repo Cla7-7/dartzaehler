@@ -30,6 +30,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Nach der automatischen Kalibrierung zeigt das iPad das Standbild mit gelbem Gitter zum Nachsehen („Passt“ oder Punkte verschieben) (Version 18).
 - 16.12. Nachfrage bei knappen Darts: Kamera prüft, welche Felder im Umkreis der Spitze liegen (Perspektive eingerechnet), Netz wertet 3 Bilder nach dem Einschlag aus. Bei Draht oder ohne Netz-Spitze fragt das iPad mit großen Tasten, „Anderes Feld eintippen“ für den Rest. Fabians Videos: 3 Nachfragen, kein Feld falsch gezählt (Version 17).
 - 16.12. KI-Spitzenerkennung: Bildvergleich findet den neuen Dart, dartscribe-Netz (models/tip640.onnx) die Spitze im 640er Ausschnitt; ohne Netz wie bisher. Browser-Test mit Fabians Videos 16/21 statt 13/21 (Version 16).
 - 16.12. Automatische Kalibrierung: Kamera findet Bull und Drahtkreuzungen (dartscribe, ONNX Runtime Web) und kalibriert sich nach dem Start selbst; am iPad „Automatisch kalibrieren“ oder „Von Hand“ (Version 15).

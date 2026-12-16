@@ -375,6 +375,14 @@ function onCameraMessage(msg, reply) {
   if (msg.type === 'autocalib') {
     const name = ui.cams.size > 1 ? `${camName(camId)}: ` : '';
     showToast(msg.ok ? `${name}Board automatisch kalibriert.` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
+    // Ergebnis zum Nachsehen zeigen: Standbild mit dem gelben Gitter.
+    if (msg.ok && !reviewer.isOpen && (!calibrator.isOpen || calibrator.cam === msg.cam)) {
+      if (calibrator.isOpen) calibrator.close();
+      ui.dialog = null;
+      calibrator.open(msg.cam, { auto: msg.text || '' });
+      reply({ type: 'snap', to: msg.cam });
+      render();
+    }
     return;
   }
   if (msg.type === 'frame') {
