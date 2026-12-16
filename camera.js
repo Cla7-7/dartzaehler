@@ -12,6 +12,8 @@ import {
 } from './vision.js';
 import { dartLabel } from './logic.js';
 import { showVersion, versionOf } from './version.js';
+// Name des Spitzen-Netzes für Trainingsexporte (neues Netz: hier umbenennen).
+const TIP_MODEL = 'tip640';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
@@ -954,6 +956,8 @@ function captureManual(msg) {
     view: 'board',
     video: { w: video.videoWidth, h: video.videoHeight },
     calib: s.calib?.points || null,
+    camVersion: versionOf(import.meta.url),
+    model: TIP_MODEL,
     replay: {
       before: frameImage(r.visitStart || r.lastQuiet, r.pw, r.ph),
       after: frameImage(r.lastQuiet, r.pw, r.ph),
@@ -1004,6 +1008,8 @@ function captureSample(ev, hit) {
     box: { x: sx, y: sy, side },
     video: { w: vw, h: vh },
     calib: s.calib?.points || null,
+    camVersion: versionOf(import.meta.url),
+    model: TIP_MODEL,
     board,
     replay,
     time: Date.now(),

@@ -1,0 +1,4 @@
+export,since_bis,darts,training_richtig,training_gesamt,spiel_uebersehen,spiel_korrigiert,problemfelder,replay_feld,bemerkung
+2026-12-15-17-59,1797357546929,23,13,21,,,,,erster Export; Spitze oft zu weit gesucht
+2026-12-16-13-15,1797426748270,35,21,22,8,5,20 4|5 3|14 3|9 2,15/35,enthält 12-34; Fehler oben am Board (Darts von unten kurz) und Gruppen
+2026-12-16-13-29,1797427692431,8,,,6,2,1 3|19|20|8|5|12,1/8,nur Spielkorrekturen; Fehler wieder meist oben
