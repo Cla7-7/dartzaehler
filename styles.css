@@ -354,3 +354,4 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .calib-mini { width: 92px; height: 92px; flex: none; }
 .calib-dialog .review-canvas.calib-canvas { aspect-ratio: auto; height: auto; max-height: 100%; max-width: 100%; width: auto; }
 .calib-wait { margin: 0; }
+.cam-row { align-items: center; gap: 10px; }

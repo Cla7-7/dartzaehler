@@ -22,9 +22,10 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 ## Live-Tests offen
 - Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
-- „Ganzes Board“ und Vorher/Nachher-Bilder (Version 13) auf echten Geräten.
+- „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Zwei Handys gleichzeitig im Trainingsmodus: jede Kamera hat eine Kennung, die erste zählt im Spiel, weitere liefern nur Trainingsbilder; Kalibrierung am iPad pro Kamera (Version 14).
 - 15.12. Training speichert Bilder vor/nach jedem Wurf; `tools/replay.py` rechnet die Erkennung damit nach (Version 13).
 - 15.12. Markieren: „Ganzes Board“, wenn der Ausschnitt den Dart verfehlt; Kalibrier-Fenster am iPad schließt, wenn am iPhone kalibriert wurde (Version 12).
 - 15.12. Stufe 1 widerrufen, wieder Pull Request mit Freigabe.

@@ -38,7 +38,8 @@ const ui = {
   tapped: null, // zuletzt getippte Taste im Spiel, leuchtet nach dem Neuzeichnen kurz auf
   newDart: null, // Index des gerade eingegebenen Darts, sein Feld springt kurz auf
   camera: { state: 'aus', cameras: 0, error: null, code: '' }, // Verbindung zur Dart-Kamera
-  camStatus: null, // letzter Zustand der Kamera: { mode, video, calibrated, training }
+  cams: new Map(), // Kameras nach Kennung: { name, mode, video, calibrated, training, seen }
+  scoringCam: null, // Kamera, deren Darts ins Spiel gehen (die anderen sammeln nur Trainingsbilder)
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
 };
 
@@ -256,6 +257,7 @@ async function saveTrainingSample(sample, tip) {
       video: sample.video,
       calib: sample.calib,
       view: sample.view || 'crop',
+      cam: sample.cam || null,
       replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip } : null,
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
@@ -277,42 +279,73 @@ async function saveTrainingSample(sample, tip) {
   render();
 }
 
+const CAM_STALE_MS = 30000; // so lange ohne Lebenszeichen gilt eine Kamera als weg
+
+/** Verbundene Kameras (mit Lebenszeichen in den letzten 30 s), älteste zuerst. */
+function activeCams() {
+  const now = Date.now();
+  return [...ui.cams.entries()].filter(([, c]) => now - c.seen < CAM_STALE_MS);
+}
+
+function camName(id) {
+  return ui.cams.get(id)?.name || 'Kamera';
+}
+
+/** Kamera merken bzw. aktualisieren. Neue Kameras heißen A, B, C … */
+function touchCam(id) {
+  let c = ui.cams.get(id);
+  if (!c) {
+    c = { name: `Kamera ${String.fromCharCode(65 + ui.cams.size)}`, seen: 0 };
+    ui.cams.set(id, c);
+  }
+  c.seen = Date.now();
+  // Zählende Kamera: die erste; ist sie weg, übernimmt die nächste.
+  const scorer = ui.scoringCam && ui.cams.get(ui.scoringCam);
+  if (!scorer || Date.now() - scorer.seen > CAM_STALE_MS) ui.scoringCam = id;
+  return c;
+}
+
 const calibrator = new Calibrator({
-  onSnap: () => cameraLink?.send({ type: 'snap' }),
-  onSend: (points, w, h) => cameraLink?.send({ type: 'calib', points, w, h }),
+  onSnap: (cam) => cameraLink?.send({ type: 'snap', to: cam || undefined }),
+  onSend: (points, w, h, cam) => cameraLink?.send({ type: 'calib', points, w, h, to: cam || undefined }),
   onClose: () => render(),
+  camName: (cam) => (ui.cams.size > 1 && cam ? camName(cam) : ''),
 });
 
 /** Kalibrierung am iPad starten: Standbild vom iPhone holen. */
-function startRemoteCalibration() {
-  if (!cameraLink?.send({ type: 'snap' })) return;
+function startRemoteCalibration(cam) {
+  if (!cameraLink?.send({ type: 'snap', to: cam || undefined })) return;
   ui.dialog = null;
-  calibrator.open();
+  calibrator.open(cam);
   render();
 }
 
 function onCameraMessage(msg, reply) {
-  if (msg && msg.type === 'hello') return;
-  if (msg && msg.type === 'status') {
-    const before = ui.camStatus;
-    ui.camStatus = { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training };
+  if (!msg) return;
+  const camId = msg.cam || 'alt'; // ältere Kamera-Seiten schicken keine Kennung
+  if (msg.type !== 'hello') touchCam(camId);
+  if (msg.type === 'hello') return;
+  if (msg.type === 'status') {
+    const cam = ui.cams.get(camId);
+    const before = cam.mode ? { mode: cam.mode, video: cam.video } : null;
+    Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training });
     // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
     const waiting = msg.mode === 'calibrate' && msg.video;
     if (waiting && !(before?.mode === 'calibrate' && before.video) && !calibrator.isOpen && !reviewer.isOpen) {
-      calibrator.open();
-      reply({ type: 'snap' });
+      calibrator.open(msg.cam);
+      reply({ type: 'snap', to: msg.cam });
     }
     // Am iPhone selbst fertig kalibriert: Fenster am iPad schließen.
-    if (before?.mode === 'calibrate' && msg.mode === 'run' && calibrator.isOpen) calibrator.close();
-    render();
+    if (before?.mode === 'calibrate' && msg.mode === 'run' && calibrator.isOpen && calibrator.cam === msg.cam) calibrator.close();
+    if (ui.dialog === 'camera') render();
     return;
   }
-  if (msg && msg.type === 'frame') {
+  if (msg.type === 'frame') {
     calibrator.setFrame(msg);
     return;
   }
-  if (msg && msg.type === 'sample') {
-    reviewer.add(msg);
+  if (msg.type === 'sample') {
+    reviewer.add({ ...msg, camName: ui.cams.size > 1 ? camName(camId) : '' });
     // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
     const st = game ? play(game) : null;
     const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
@@ -320,8 +353,10 @@ function onCameraMessage(msg, reply) {
     render();
     return;
   }
-  if (!msg || msg.type !== 'dart') return;
+  if (msg.type !== 'dart') return;
   const answer = (note) => reply({ type: 'ack', id: msg.id, note });
+  // Mehrere Kameras: nur eine zählt, die anderen liefern nur Trainingsbilder.
+  if (ui.scoringCam !== camId) { answer('nur Training'); return; }
   if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
   const state = play(game);
   if (state.finished) { answer('Spiel ist vorbei'); return; }
@@ -680,11 +715,12 @@ function renderCamera() {
   const c = ui.camera;
   const on = c.state !== 'aus';
   const url = new URL('camera.html', location.href).href;
-  const camOk = on && c.cameras > 0;
-  const cs = ui.camStatus;
+  const cams = on ? activeCams() : [];
+  const camOk = cams.length > 0;
+  const anyTraining = cams.some(([, x]) => x.training);
   let status = 'Aus';
   if (on) {
-    if (c.cameras > 0) status = `<span class="ok">Kamera verbunden</span>`;
+    if (c.cameras > 0) status = `<span class="ok">${cams.length > 1 ? `${cams.length} Kameras verbunden` : 'Kamera verbunden'}</span>`;
     else if (c.error) status = `<span class="error">${esc(c.error)}</span>`;
     else if (c.state === 'bereit') status = 'Warte auf die Kamera …';
     else status = 'Verbinde …';
@@ -700,15 +736,17 @@ function renderCamera() {
         <li>Oben den Code eingeben, auf „Verbinden“ und dann auf „Kamera starten“ tippen.</li>
         <li>iPhone hinstellen, sodass das ganze Board im Bild ist. Kalibriert wird dann hier am iPad.</li>
       </ol>
-      ${camOk ? `<div class="row">
-        <button class="btn primary" data-action="cam-calib">Am iPad kalibrieren</button>
-        <span class="muted">${cs?.calibrated ? 'Kamera ist kalibriert.' : 'Kamera ist noch nicht kalibriert.'}</span>
-      </div>` : ''}
+      ${cams.map(([id, x]) => `<div class="row cam-row">
+        <strong>${cams.length > 1 ? esc(x.name) : 'Kamera'}</strong>
+        <span class="muted">${x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}</span>
+        <span class="spacer"></span>
+        <button class="btn small ${x.calibrated ? '' : 'primary'}" data-action="cam-calib" data-cam="${esc(id)}">Am iPad kalibrieren</button>
+      </div>`).join('')}
       <div class="train-box">
-        <strong>Trainingsmodus${camOk && cs ? `: ${cs.training ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
-        <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele.</span>
+        <strong>Trainingsmodus${camOk ? `: ${anyTraining ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
+        <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele. Zum Sammeln können auch zwei Handys gleichzeitig filmen (gleicher Code), gezählt wird nur mit einem.</span>
         <div class="row">
-          ${camOk && cs ? `<button class="btn small ${cs.training ? '' : 'primary'}" data-action="cam-train">${cs.training ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
+          ${camOk ? `<button class="btn small ${anyTraining ? '' : 'primary'}" data-action="cam-train">${anyTraining ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
           <button class="btn small" data-action="train-export" ${ui.trainCount ? '' : 'disabled'}>Exportieren</button>
           <button class="btn small ghost" data-action="train-clear" ${ui.trainCount ? '' : 'disabled'}>Löschen</button>
         </div>
@@ -874,9 +912,10 @@ app.addEventListener('click', (e) => {
     case 'camera-on': startCameraLink(); break;
     case 'camera-off': stopCameraLink(); break;
     case 'open-review': reviewer.open(); break;
-    case 'cam-calib': startRemoteCalibration(); return;
+    case 'cam-calib': startRemoteCalibration(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
     case 'cam-train':
-      if (ui.camStatus) cameraLink?.send({ type: 'training', on: !ui.camStatus.training });
+      // Alle Kameras gemeinsam ein- bzw. ausschalten.
+      cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
       return;
     case 'train-export': exportTraining(); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;

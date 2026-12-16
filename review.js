@@ -102,7 +102,7 @@ export class Reviewer {
     const n = this.queue.length + 1;
     const onBoard = this.current !== this.base;
     this.el.querySelector('#rv-title').textContent =
-      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · Kamera: ${this.base.guessLabel}`;
+      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${this.base.camName || 'Kamera'}: ${this.base.guessLabel}`;
     const b = this.el.querySelector('[data-rv="board"]');
     b.hidden = !this.base.boardView;
     b.textContent = onBoard ? 'Ausschnitt' : 'Ganzes Board';
