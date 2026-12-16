@@ -22,6 +22,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- Eigenes Soundpaket (Version 27) auf dem iPad: ZIP über die Dateien-App wählen, Ton nach erstem Tipp, Pausen zwischen den Clips.
 - Version 25: ganzes Board beim Markieren, Zoom mit zwei Fingern, Ablauf am Spielende (markieren, exportieren oder überspringen).
 - Startseite https://cla7-7.github.io/dartzaehler/start.html und Versionsanzeige (Version 24) auf iPad und iPhone.
 - Übersehene/korrigierte Darts als Trainingsbeispiel (Version 23) auf echten Geräten.
@@ -42,6 +43,7 @@ Bilder nur für wenige Fehlerfälle ansehen.
 Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 16.12. Eigenes Soundpaket: im Fenster „Ansage“ ZIP oder Sounddateien wählen (Namen wie Tools for Autodarts: 180, t20, d16, bull, outside, busted, gameshot, gameon), nur lokal in IndexedDB, fehlende Ansagen spricht die Computerstimme (`sounds.js`, Version 27). Keine Sounddateien ins Repo.
 - 16.12. Trainingsbeispiele merken sich Kamera-/App-Version und Netz (Version 26); fester Testsatz und `tools/modeltest.py` für den Modellverlauf (Start: tip640 35/39).
 - 16.12. Auswertungs-Verlauf als `docs/auswertungen.csv` statt Tabelle; Export 13:29 ausgewertet.
 - 16.12. Auswertung sparsam: `tools/summary.py` fasst einen Export kurz zusammen, `--since` (auch in `replay.py`) nimmt nur neue Würfe; Liste „Ausgewertete Exporte“ oben.
