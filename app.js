@@ -366,6 +366,9 @@ async function saveTrainingSample(sample, tip) {
       replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
       manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
       cameraLabel: sample.cameraLabel || null,
+      camVersion: sample.camVersion || null, // Version der Kamera-Seite beim Wurf
+      appVersion: versionOf(import.meta.url),
+      model: sample.model || null, // Spitzen-Netz der Kamera
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);

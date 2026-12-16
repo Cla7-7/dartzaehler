@@ -39,12 +39,11 @@ Neue Exporte nur ab dem letzten Stand auswerten (spart Rechenzeit und Tokens):
 `python3 tools/summary.py <ordner> --since=ZEIT`, bei Bedarf `python3 tools/replay.py <ordner> --since=ZEIT`.
 Bilder nur für wenige Fehlerfälle ansehen.
 
-| Export | Würfe bis (`--since`) | Ergebnis |
-|---|---|---|
-| 2026-12-15-17-59 | 1797357546929 | 23 Würfe, Kamera 13/21 |
-| 2026-12-16-13-15 (enthält 12-34) | 1797426748270 | Training 21/22 Feld richtig; Spiel: 8 übersehen, 5 korrigiert; Probleme oben (20, 5, 1, 12) und Dreier-Gruppen (14); Bildvergleich allein 15/35 |
+Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 16.12. Trainingsbeispiele merken sich Kamera-/App-Version und Netz (Version 26); fester Testsatz und `tools/modeltest.py` für den Modellverlauf (Start: tip640 35/39).
+- 16.12. Auswertungs-Verlauf als `docs/auswertungen.csv` statt Tabelle; Export 13:29 ausgewertet.
 - 16.12. Auswertung sparsam: `tools/summary.py` fasst einen Export kurz zusammen, `--since` (auch in `replay.py`) nimmt nur neue Würfe; Liste „Ausgewertete Exporte“ oben.
 - 16.12. Markieren: Board-Bild zeigt den ganzen Erkennungsausschnitt (war oben abgeschnitten), Zoom mit zwei Fingern. Spielende: offene Spitzen werden zum Markieren geöffnet, dann Export nur der neuen Bilder; „Nochmal spielen“/„Neues Spiel“ erst nach Export oder „Überspringen“ (Version 25).
 - 16.12. Version sichtbar: Zähler, Kamera-Seite und Startseite zeigen unten rechts klein „Version N“ (aus dem geladenen `?v=N`, `version.js`). Neue Startseite `start.html`: „Dieses Gerät ist die Kamera“ oder „Dieses Gerät zeigt die Zahlen“; Test prüft, dass alle `?v=` zu `sw.js` passen (Version 24).
