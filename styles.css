@@ -355,3 +355,12 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .calib-dialog .review-canvas.calib-canvas { aspect-ratio: auto; height: auto; max-height: 100%; max-width: 100%; width: auto; }
 .calib-wait { margin: 0; }
 .cam-row { align-items: center; gap: 10px; }
+
+/* ---------- Nachfrage bei knappen Kamera-Darts ---------- */
+.ask-overlay { z-index: 40; }
+.ask-choices { display: grid; grid-auto-flow: column; grid-auto-columns: 1fr; gap: 16px; }
+.ask-choice {
+  min-height: 150px; font-size: 56px; font-weight: 800;
+  display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 6px;
+}
+.ask-choice small { font-size: 18px; font-weight: 600; color: var(--muted); }

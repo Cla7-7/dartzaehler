@@ -13,6 +13,7 @@ import * as store from './storage.js';
 import { ScorerLink } from './link.js';
 import { Reviewer } from './review.js';
 import { Calibrator } from './calib.js';
+import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
 import { calibrate, applyH, scoreAt } from './vision.js';
 
@@ -25,6 +26,7 @@ const ui = {
   screen: 'setup', // setup | game | players
   mod: 1, // 1 = Single, 2 = Double, 3 = Triple (gilt nur für den nächsten Dart)
   editIndex: null, // Index des Darts, der gerade geändert wird
+  askManual: false, // Kamera-Dart wird per Zahlentasten nachgetragen
   dialog: null, // history | abort | null
   setup: {
     mode: settings.mode === 'cutthroat' ? 'cutthroat' : 'x01',
@@ -122,6 +124,7 @@ function play(g) {
 }
 
 function startGame(players) {
+  dropAsks();
   game = {
     mode: ui.setup.mode,
     startScore: ui.setup.startScore,
@@ -148,6 +151,14 @@ function startGame(players) {
 
 function enterDart(seg, forcedMult) {
   let mult = forcedMult ?? (seg === 0 ? 1 : ui.mod);
+  if (ui.askManual) {
+    // Wert für den nachgefragten Kamera-Dart (statt eines neuen Darts).
+    if (!isValidDart({ seg, mult })) return;
+    ui.askManual = false;
+    ui.mod = 1;
+    askQueue.answer({ seg, mult });
+    return;
+  }
   if (seg === BULL && mult === 3) return;
   const dart = { seg, mult };
   if (!isValidDart(dart)) return;
@@ -215,6 +226,23 @@ function stopCameraLink() {
   cameraLink?.stop();
   store.saveSettings({ ...store.loadSettings(), camera: false });
 }
+
+/** Offene Nachfragen verwerfen (neues oder abgebrochenes Spiel). */
+function dropAsks() {
+  ui.askManual = false;
+  askQueue.clear();
+  askDialog.close();
+}
+
+const askDialog = new AskDialog({
+  onPick: (dart) => askQueue.answer(dart),
+  // Beides falsch: nächster Tipp auf die Zahlentasten ist der Wert dieses Darts.
+  onManual: () => { ui.askManual = true; ui.mod = 1; render(); },
+});
+const askQueue = new AskQueue({
+  apply: applyCameraDart,
+  show: (item) => askDialog.open(item, ui.cams.size > 1 ? camName(item.camId) : ''),
+});
 
 // Kamera-Dart-ID -> Index in game.darts (für Korrekturen aus dem Trainingsmodus)
 const cameraDarts = new Map();
@@ -367,10 +395,23 @@ function onCameraMessage(msg, reply) {
   // Mehrere Kameras: nur eine zählt, die anderen liefern nur Trainingsbilder.
   if (ui.scoringCam !== camId) { answer('nur Training'); return; }
   if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
+  const dart = { seg: Number(msg.seg), mult: Number(msg.mult) };
+  if (!isValidDart(dart)) return;
+  // Knapp am Draht: Kamera schickt zwei mögliche Felder, das iPad fragt nach.
+  const alt = Array.isArray(msg.alt) && msg.alt.length >= 1 && msg.alt.length <= 2
+    ? msg.alt.map((d) => ({ seg: Number(d.seg), mult: Number(d.mult) }))
+    : null;
+  const ok = alt && alt.every(isValidDart) && new Set(alt.map(dartLabel)).size === alt.length;
+  askQueue.push({ msg, dart, alt: ok ? alt : null, why: msg.why === 'unsicher' ? 'unsicher' : 'draht', answer, camId });
+}
+
+/** Kamera-Dart eintragen (aus der Nachfrage-Schlange, in Wurf-Reihenfolge). */
+function applyCameraDart(item, chosen) {
+  const { msg, answer } = item;
+  if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
   const state = play(game);
   if (state.finished) { answer('Spiel ist vorbei'); return; }
-  let seg = Number(msg.seg), mult = Number(msg.mult);
-  if (!isValidDart({ seg, mult })) return;
+  let { seg, mult } = chosen || item.dart;
   // Cut Throat: Felder außerhalb 15–20/Bull zählen als "kein Treffer".
   if (isCT(game) && seg !== 0 && !isTarget(seg)) { seg = 0; mult = 1; }
   if (seg === 0) mult = 1;
@@ -379,7 +420,7 @@ function onCameraMessage(msg, reply) {
   const before = game.darts.length;
   enterDart(seg, mult);
   if (game.darts.length > before) cameraDarts.set(msg.id, game.darts.length - 1);
-  answer('');
+  answer(chosen ? 'nachgefragt' : '');
 }
 
 function finishAndCommit() {
@@ -401,6 +442,7 @@ function playAgain() {
 }
 
 function newGame() {
+  dropAsks();
   finishAndCommit();
   ui.setup.players = game.players.map((p) => ({ ...p }));
   game = null;
@@ -411,6 +453,7 @@ function newGame() {
 }
 
 function abortGame() {
+  dropAsks();
   ui.setup.players = game.players.map((p) => ({ ...p }));
   game = null;
   store.saveGame(null);
@@ -583,7 +626,12 @@ function renderGame() {
   const nums = (ct ? TARGETS.filter((t) => t !== BULL) : Array.from({ length: 20 }, (_, k) => k + 1))
     .map((v) => `<button class="key" data-action="dart" data-seg="${v}">${v}</button>`).join('');
 
-  const editBanner = editing && editLoc ? `
+  const editBanner = ui.askManual ? `
+    <div class="edit-banner">
+      <span>Kamera-Dart: Tippe das richtige Feld.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="cancel-ask">Zurück zur Auswahl</button>
+    </div>` : editing && editLoc ? `
     <div class="edit-banner">
       <span>Dart ändern: ${esc(state.players[editLoc.player].name)}, Aufnahme ${editLoc.visit + 1}, Dart ${editLoc.pos + 1} (bisher ${dartLabel(game.darts[ui.editIndex])}). Tippe den richtigen Wert.</span>
       <span class="spacer"></span>
@@ -909,9 +957,10 @@ app.addEventListener('click', (e) => {
     case 'dart': enterDart(Number(el.dataset.seg)); return;
     case 'bull': enterDart(BULL, 2); return;
     case 'miss': enterDart(0, 1); return;
-    case 'undo': undo(); return;
+    case 'undo': if (ui.askManual) { ui.askManual = false; askQueue.run(); break; } undo(); return;
     case 'edit-dart': ui.editIndex = i; ui.mod = 1; ui.dialog = null; break;
     case 'cancel-edit': ui.editIndex = null; break;
+    case 'cancel-ask': ui.askManual = false; askQueue.run(); break;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
     case 'open-camera':

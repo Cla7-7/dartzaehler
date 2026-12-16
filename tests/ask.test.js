@@ -1,0 +1,47 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { scoreOptions } from '../vision.js';
+import { AskQueue, longLabel } from '../ask.js';
+
+const ID = [1, 0, 0, 0, 1, 0, 0, 0, 1]; // Bild = Board in mm (Testfall ohne Perspektive)
+
+test('scoreOptions: Feldmitte eindeutig, am Draht zwei Felder', () => {
+  assert.deepEqual(scoreOptions(ID, 0, 130, 3).map((o) => [o.seg, o.mult]), [[20, 1]]);
+  // Draht zwischen 20 und 1 bei 9°: knapp rechts davon liegt die 1
+  const a = 9.4 * Math.PI / 180;
+  const opts = scoreOptions(ID, 130 * Math.sin(a), 130 * Math.cos(a), 3);
+  assert.deepEqual(opts.slice(0, 2).map((o) => o.seg), [1, 20]);
+  assert.ok(opts[1].share > 0.2);
+  // Triple-Ring innen (99 mm): Single oder Triple
+  const t = scoreOptions(ID, 0, 99.5, 2);
+  assert.deepEqual(t.slice(0, 2).map((o) => [o.seg, o.mult]), [[20, 3], [20, 1]]);
+});
+
+test('scoreOptions: Perspektive zählt mit (gestauchte Achse)', () => {
+  // Board in y auf ein Drittel gestaucht: 2 Bildpixel in y = 6 mm auf dem Board
+  const H = [1, 0, 0, 0, 3, 0, 0, 0, 1];
+  assert.equal(scoreOptions(H, 0, 103 / 3, 1).length, 1);
+  assert.ok(scoreOptions(H, 0, 103 / 3, 2).length > 1);
+});
+
+test('AskQueue: hält Reihenfolge und wartet auf die Antwort', () => {
+  const done = [];
+  const shown = [];
+  const q = new AskQueue({ apply: (it, d) => done.push(`${it.n}:${(d || it.dart).seg}`), show: (it) => shown.push(it.n) });
+  q.push({ n: 1, dart: { seg: 20 }, alt: null });
+  q.push({ n: 2, dart: { seg: 1 }, alt: [{ seg: 1 }, { seg: 20 }] });
+  q.push({ n: 3, dart: { seg: 5 }, alt: null });
+  assert.deepEqual(done, ['1:20']);
+  assert.deepEqual(shown, [2]);
+  assert.ok(q.waiting);
+  q.answer({ seg: 20 });
+  assert.deepEqual(done, ['1:20', '2:20', '3:5']);
+  assert.ok(!q.waiting);
+  q.clear();
+});
+
+test('longLabel', () => {
+  assert.equal(longLabel({ seg: 20, mult: 3 }), 'Triple 20');
+  assert.equal(longLabel({ seg: 25, mult: 2 }), 'Bull (50)');
+  assert.equal(longLabel({ seg: 0, mult: 1 }), 'Kein Treffer');
+});

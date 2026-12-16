@@ -72,6 +72,39 @@ export function wireDistance(x, y) {
   return d;
 }
 
+/**
+ * Welche Felder kommen für eine Spitze im Bild in Frage, wenn sie um bis zu
+ * radius Bildpixel daneben liegen kann? H rechnet Bild -> Board (mm).
+ * Prüft Punkte auf Kreisen um die Spitze; so steckt die Perspektive mit drin
+ * (von der Seite ist ein Bildpixel oben/unten viel mehr Board als links/rechts).
+ * Ergebnis: Felder { seg, mult, share } nach Anteil sortiert, das Feld an der
+ * Spitze selbst immer zuerst.
+ */
+export function scoreOptions(H, x, y, radius, steps = 24) {
+  const key = (s) => `${s.seg}x${s.mult}`;
+  const counts = new Map();
+  const add = (px, py, w) => {
+    const b = applyH(H, px, py);
+    const s = scoreAt(b.x, b.y);
+    const k = key(s);
+    const c = counts.get(k) || { seg: s.seg, mult: s.mult, w: 0 };
+    c.w += w;
+    counts.set(k, c);
+  };
+  add(x, y, 4);
+  for (const f of [0.5, 1]) {
+    for (let i = 0; i < steps; i++) {
+      const a = (2 * Math.PI * i) / steps;
+      add(x + f * radius * Math.cos(a), y + f * radius * Math.sin(a), 1);
+    }
+  }
+  const total = 4 + 2 * steps;
+  const center = key(scoreAt(...Object.values(applyH(H, x, y))));
+  return [...counts.entries()]
+    .sort((a, b) => (a[0] === center ? -1 : b[0] === center ? 1 : b[1].w - a[1].w))
+    .map(([, c]) => ({ seg: c.seg, mult: c.mult, share: c.w / total }));
+}
+
 // ---------- Homographie ----------
 
 /** 3x3-Homographie (Array mit 9 Werten), die src[i] auf dst[i] abbildet (je 4 Punkte {x,y}). */

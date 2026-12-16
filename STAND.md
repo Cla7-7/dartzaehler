@@ -14,6 +14,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Treffer per Bildvergleich, Spitze später per kleinem KI-Modell: Bildvergleich allein trifft am Draht oft das Nachbarfeld (13/21 im Video).
 - Trainingsdaten live beim Spielen sammeln, Spitze am iPad markieren: kein Filmen und Notieren nötig.
 - Kamera wird vom iPad aus bedient (Kalibrierung, Training): das Handy lehnt an und soll nicht angefasst werden.
+- Knappe Darts nachfragen statt raten: liegt die Spitze am Draht oder findet das Netz keine Spitze, zeigt das iPad die möglichen Felder als Tasten. Ziel: nie falsch zählen, lieber kurz fragen.
 - Kalibrierung automatisch mit den Netzen von dartscribe (`models/`, AGPL-3.0, nur ONNX), 4-Punkt-Kalibrierung bleibt als Rückfall: an Fabians Fotos und Videos 79–81 von 81 Punkten, ca. 1,3 mm Restfehler.
 
 ## Offene To-dos (Nutzer)
@@ -21,6 +22,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- Nachfrage-Tasten (Version 17) im echten Spiel: wie oft wird gefragt, wurde trotzdem falsch gezählt?
 - KI-Spitzenerkennung auf dem iPhone: Ladezeit (ca. 25 MB beim ersten Mal) und Rechenzeit pro Dart.
 - Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
@@ -28,6 +30,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Nachfrage bei knappen Darts: Kamera prüft, welche Felder im Umkreis der Spitze liegen (Perspektive eingerechnet), Netz wertet 3 Bilder nach dem Einschlag aus. Bei Draht oder ohne Netz-Spitze fragt das iPad mit großen Tasten, „Anderes Feld eintippen“ für den Rest. Fabians Videos: 3 Nachfragen, kein Feld falsch gezählt (Version 17).
 - 16.12. KI-Spitzenerkennung: Bildvergleich findet den neuen Dart, dartscribe-Netz (models/tip640.onnx) die Spitze im 640er Ausschnitt; ohne Netz wie bisher. Browser-Test mit Fabians Videos 16/21 statt 13/21 (Version 16).
 - 16.12. Automatische Kalibrierung: Kamera findet Bull und Drahtkreuzungen (dartscribe, ONNX Runtime Web) und kalibriert sich nach dem Start selbst; am iPad „Automatisch kalibrieren“ oder „Von Hand“ (Version 15).
 - 16.12. Zwei Handys gleichzeitig im Trainingsmodus: jede Kamera hat eine Kennung, die erste zählt im Spiel, weitere liefern nur Trainingsbilder; Kalibrierung am iPad pro Kamera (Version 14).
