@@ -25,6 +25,31 @@ async function tx(mode, fn) {
   });
 }
 
+// Protokoll der Kamera-Darts im Spiel (auch der richtig erkannten), damit sich
+// Accuracy und Recall im echten Spiel berechnen lassen. Klein, daher localStorage.
+const CAMLOG_KEY = 'dz-camlog';
+const CAMLOG_MAX = 5000;
+
+/** Eintrag anhängen, älteste fallen nach max Einträgen heraus (reine Funktion). */
+export function addCamLog(list, entry, max = CAMLOG_MAX) {
+  const next = [...(Array.isArray(list) ? list : []), entry];
+  return next.length > max ? next.slice(next.length - max) : next;
+}
+
+/** Einträge neuer als since (ms). */
+export function camLogSince(list, since = 0) {
+  return (Array.isArray(list) ? list : []).filter((e) => (e?.time || 0) > since);
+}
+
+function loadCamLog() {
+  try { return JSON.parse(localStorage.getItem(CAMLOG_KEY) || '[]'); } catch { return []; }
+}
+
+/** Kamera-Dart im Spiel merken: { time, id, label, asked }. */
+export function logCameraDart(entry) {
+  try { localStorage.setItem(CAMLOG_KEY, JSON.stringify(addCamLog(loadCamLog(), entry))); } catch { /* voll oder gesperrt */ }
+}
+
 /** Ein Beispiel speichern: { id, image (Blob), extra ({ name: Blob } | null), meta }. */
 export function saveSample(sample) {
   return tx('readwrite', (s) => s.put(sample));
@@ -137,6 +162,7 @@ export function makeZip(files) {
 export async function exportZip(since = 0) {
   const samples = (await allSamples()).filter((x) => (x.meta?.time || 0) > since);
   samples.sort((a, b) => a.meta.time - b.meta.time);
+  const camDarts = camLogSince(loadCamLog(), since);
   const files = [];
   const labels = [];
   for (const s of samples) {
@@ -153,7 +179,7 @@ export async function exportZip(since = 0) {
   }
   files.push({
     name: 'labels.json',
-    data: new TextEncoder().encode(JSON.stringify({ format: 1, app: 'dartzaehler', samples: labels }, null, 1)),
+    data: new TextEncoder().encode(JSON.stringify({ format: 1, app: 'dartzaehler', samples: labels, cameraDarts: camDarts }, null, 1)),
   });
-  return { blob: makeZip(files), count: samples.length };
+  return { blob: makeZip(files), count: samples.length + camDarts.length };
 }

@@ -550,7 +550,10 @@ function applyCameraDart(item, chosen) {
   const before = game.darts.length;
   dartSource = 'kamera';
   try { enterDart(seg, mult); } finally { dartSource = 'tipp'; }
-  if (game.darts.length > before) cameraDarts.set(msg.id, game.darts.length - 1);
+  if (game.darts.length > before) {
+    cameraDarts.set(msg.id, game.darts.length - 1);
+    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen });
+  }
   answer(chosen ? 'nachgefragt' : '');
 }
 
