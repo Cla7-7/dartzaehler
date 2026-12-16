@@ -152,7 +152,8 @@ export class Reviewer {
       : m === 'korrigiert' ? `korrigiert auf ${this.base.guessLabel}${this.base.cameraLabel ? ` (Kamera: ${this.base.cameraLabel})` : ''}`
         : `${this.base.camName || 'Kamera'}: ${this.base.guessLabel}`;
     this.el.querySelector('#rv-title').textContent =
-      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${m && this.base.camName ? `${this.base.camName}, ` : ''}${what}`;
+      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${m && this.base.camName ? `${this.base.camName}, ` : ''}${what}`
+      + (this.base.partner ? ` · ${this.base.partner.camName || 'andere Kamera'}: ${this.base.partner.guessLabel}` : '');
     const b = this.el.querySelector('[data-rv="board"]');
     b.hidden = !this.base.boardView;
     b.textContent = onBoard ? 'Ausschnitt' : 'Ganzes Board';
@@ -162,6 +163,7 @@ export class Reviewer {
       ? 'Ganzes Board: Tippe auf die Spitze des Darts, der gerade geworfen wurde.'
       : 'Tippe genau auf die Stelle, an der die Spitze im Board steckt. Gestrichelt: Vorschlag der Kamera. Dart nicht zu sehen? „Ganzes Board“.';
     this.el.querySelector('.rv-hint').textContent += ' Mit zwei Fingern heranzoomen.';
+    if (this.base.partner) this.el.querySelector('.rv-hint').textContent += ' Die Kameras sind sich nicht einig. Einmal markieren reicht, die andere Ansicht rechnet die App aus.';
   }
 
   next() {

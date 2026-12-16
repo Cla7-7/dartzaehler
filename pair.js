@@ -1,0 +1,80 @@
+// Zwei Kameras im Trainingsmodus: Bilder desselben Darts zusammenführen.
+// Beide Kameras sind auf dasselbe Board kalibriert, die Spitze steckt in der
+// Board-Ebene. Ein Punkt auf dem Board lässt sich darum von einer Ansicht in
+// die andere umrechnen: einmal markieren reicht für beide Bilder. Sehen beide
+// Kameras unabhängig dasselbe Feld an fast derselben Stelle, wird der Wurf
+// ohne Markieren gespeichert.
+
+import { calibrate, applyH, scoreAt } from './vision.js';
+import { dartLabel } from './logic.js';
+
+export const PAIR_WINDOW_MS = 1500; // Bilder beider Kameras zum selben Dart kommen so dicht nacheinander
+export const AGREE_MM = 6; // so nah müssen beide Spitzen auf dem Board liegen
+
+/** Punkt im Bild eines Beispiels (Pixel des Ausschnitts) -> Board (mm). */
+export function sampleToBoard(sample, p) {
+  const cal = sample?.calib && calibrate(sample.calib);
+  if (!cal || !p) return null;
+  const k = sample.box.side / sample.size;
+  return applyH(cal.toBoard, sample.box.x + p.x * k, sample.box.y + p.y * k);
+}
+
+/** Board (mm) -> Pixel im Ausschnitt des Beispiels, null wenn außerhalb. */
+export function boardToSample(sample, b) {
+  const cal = sample?.calib && calibrate(sample.calib);
+  if (!cal || !b) return null;
+  const v = applyH(cal.toImage, b.x, b.y);
+  const k = sample.size / sample.box.side;
+  const p = { x: (v.x - sample.box.x) * k, y: (v.y - sample.box.y) * k };
+  return p.x >= 0 && p.y >= 0 && p.x <= sample.size && p.y <= sample.size ? p : null;
+}
+
+/**
+ * Sind sich beide Kameras einig? Gleiches Feld, keine Nachfrage, Spitzen
+ * höchstens AGREE_MM auseinander. Dann { tipA, tipB, label } mit dem
+ * gemittelten Board-Punkt in beiden Ansichten, sonst null.
+ */
+export function agreement(a, b) {
+  if (a.manual || b.manual) return null;
+  const la = String(a.guessLabel || ''), lb = String(b.guessLabel || '');
+  if (!la || la !== lb || la.endsWith('?') || la === '–') return null;
+  const pa = sampleToBoard(a, a.guess), pb = sampleToBoard(b, b.guess);
+  if (!pa || !pb || Math.hypot(pa.x - pb.x, pa.y - pb.y) > AGREE_MM) return null;
+  const m = { x: (pa.x + pb.x) / 2, y: (pa.y + pb.y) / 2 };
+  const label = dartLabel(scoreAt(m.x, m.y));
+  if (label !== la) return null; // Mitte liegt schon im Nachbarfeld: lieber markieren
+  const tipA = boardToSample(a, m), tipB = boardToSample(b, m);
+  return tipA && tipB ? { tipA, tipB, label } : null;
+}
+
+/**
+ * Puffer für Kamera-Bilder. add() liefert ein Paar, sobald zum Bild der einen
+ * Kamera eins der anderen im Zeitfenster liegt; flush(now) gibt Bilder ohne
+ * Partner nach Ablauf des Fensters einzeln zurück.
+ */
+export class PairBuffer {
+  constructor(windowMs = PAIR_WINDOW_MS) {
+    this.windowMs = windowMs;
+    this.items = []; // { sample, cam, at }
+  }
+
+  add(sample, cam, at) {
+    const cands = this.items.filter((x) => x.cam !== cam && Math.abs(at - x.at) <= this.windowMs);
+    if (!cands.length) { this.items.push({ sample, cam, at }); return null; }
+    // Mehrere Darts kurz nacheinander: den nehmen, dessen Spitze auf dem Board am nächsten liegt.
+    const here = sampleToBoard(sample, sample.guess);
+    const dist = (x) => {
+      const p = sampleToBoard(x.sample, x.sample.guess);
+      return here && p ? Math.hypot(here.x - p.x, here.y - p.y) : Math.abs(at - x.at);
+    };
+    const best = cands.reduce((m, x) => (dist(x) < dist(m) ? x : m));
+    this.items = this.items.filter((x) => x !== best);
+    return [best.sample, sample];
+  }
+
+  flush(now) {
+    const out = this.items.filter((x) => now - x.at > this.windowMs).map((x) => x.sample);
+    this.items = this.items.filter((x) => now - x.at <= this.windowMs);
+    return out;
+  }
+}

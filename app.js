@@ -13,6 +13,7 @@ import * as store from './storage.js';
 import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
 import { Reviewer } from './review.js';
+import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS } from './pair.js';
 import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
@@ -400,11 +401,55 @@ const cameraDarts = new Map();
 const reviewer = new Reviewer((sample, tip) => {
   // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel.
   if (sample && !(sample.manual && !tip)) saveTrainingSample(sample, tip);
+  // Zwei Kameras: die markierte Spitze in die Ansicht der anderen Kamera übertragen.
+  const partner = sample?.partner;
+  if (partner) {
+    const ptip = tip ? boardToSample(partner, sampleToBoard(sample, tip)) : null;
+    if (!tip || ptip) saveTrainingSample(partner, ptip, 'übertragen');
+    else reviewer.add(partner); // liegt außerhalb ihres Ausschnitts: dort selbst markieren
+  }
   render();
 });
 
+// Zwei Kameras im Training: Bilder desselben Darts zusammenführen (pair.js).
+const pairs = new PairBuffer();
+let pairTimer = null;
+ui.autoPairs = 0; // ohne Markieren gespeicherte Würfe (beide Kameras einig)
+
+function queueSample(sample) {
+  reviewer.add(sample);
+  // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
+  const st = game ? play(game) : null;
+  const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
+  // Von Hand eingetragen: gleich markieren, man steht ja gerade am iPad.
+  if (sample.manual || reviewer.count >= 3 || !visitOpen) reviewer.open();
+}
+
+function flushPairs() {
+  for (const s of pairs.flush(Date.now())) queueSample(s);
+  clearTimeout(pairTimer);
+  pairTimer = pairs.items.length ? setTimeout(() => { flushPairs(); render(); }, PAIR_WINDOW_MS + 100) : null;
+}
+
+function receiveSample(sample, camId) {
+  if (sample.manual || activeCams().length < 2) { queueSample(sample); return; }
+  const pair = pairs.add(sample, camId, Date.now());
+  if (pair) {
+    const [a, b] = pair;
+    const ok = agreement(a, b);
+    if (ok) {
+      saveTrainingSample(a, ok.tipA, 'zwei-kameras');
+      saveTrainingSample(b, ok.tipB, 'zwei-kameras');
+      ui.autoPairs++;
+    } else {
+      queueSample({ ...a, partner: b }); // einmal markieren, die andere Ansicht rechnet die App aus
+    }
+  }
+  flushPairs();
+}
+
 /** Markierte Spitze speichern und den Dart im Spiel korrigieren, falls nötig. */
-async function saveTrainingSample(sample, tip) {
+async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
   let label = null;
   let dart = null;
   if (tip && sample.calib) {
@@ -443,6 +488,7 @@ async function saveTrainingSample(sample, tip) {
       camVersion: sample.camVersion || null, // Version der Kamera-Seite beim Wurf
       appVersion: versionOf(import.meta.url),
       model: sample.model || null, // Spitzen-Netz der Kamera
+      labelSource, // markiert | übertragen (aus der anderen Kamera) | zwei-kameras (beide einig, nicht markiert)
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
@@ -551,12 +597,7 @@ function onCameraMessage(msg, reply) {
     return;
   }
   if (msg.type === 'sample') {
-    reviewer.add({ ...msg, camName: ui.cams.size > 1 ? camName(camId) : '' });
-    // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
-    const st = game ? play(game) : null;
-    const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
-    // Von Hand eingetragen: gleich markieren, man steht ja gerade am iPad.
-    if (msg.manual || reviewer.count >= 3 || !visitOpen) reviewer.open();
+    receiveSample({ ...msg, camName: ui.cams.size > 1 ? camName(camId) : '' }, camId);
     render();
     return;
   }
@@ -980,7 +1021,7 @@ function renderCamera() {
       </div>`).join('')}
       <div class="train-box">
         <strong>Trainingsmodus${camOk ? `: ${anyTraining ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
-        <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele. Zum Sammeln können auch zwei Handys gleichzeitig filmen (gleicher Code), gezählt wird nur mit einem.</span>
+        <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele${ui.autoPairs ? `, davon ${ui.autoPairs} Würfe ohne Markieren (beide Kameras einig)` : ''}. Zum Sammeln können auch zwei Handys gleichzeitig filmen (gleicher Code), gezählt wird nur mit einem. Sind sich beide einig, speichert die App den Wurf selbst; sonst markierst du einmal für beide.</span>
         <div class="row">
           ${camOk ? `<button class="btn small ${anyTraining ? '' : 'primary'}" data-action="cam-train">${anyTraining ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
           <button class="btn small" data-action="train-export" ${ui.trainCount ? '' : 'disabled'}>Exportieren</button>
