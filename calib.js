@@ -5,8 +5,9 @@ import { CALIB_POINTS, calibrate } from './vision.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 
 export class Calibrator {
-  /** onSend(points, w, h) schickt die Punkte (Standbild-Pixel), onSnap() fordert ein neues Bild an. */
-  constructor({ onSend, onSnap, onClose }) {
+  /** onSend(points, w, h, cam) schickt die Punkte (Standbild-Pixel), onSnap(cam) fordert ein neues Bild an. */
+  constructor({ onSend, onSnap, onClose, camName }) {
+    this.camName = camName;
     this.onSend = onSend;
     this.onSnap = onSnap;
     this.onClose = onClose;
@@ -19,13 +20,17 @@ export class Calibrator {
   get isOpen() { return !!this.el; }
 
   /** Fenster öffnen und auf das Standbild warten. */
-  open() {
+  /** cam: Kennung der Kamera, die kalibriert wird. */
+  open(cam = null) {
+    if (this.el && cam && this.cam && cam !== this.cam) return;
+    if (cam) this.cam = cam;
     this.build();
     this.render();
   }
 
   /** Neues Standbild von der Kamera. */
   setFrame(frame) {
+    if (this.cam && frame.cam && frame.cam !== this.cam) return; // Bild einer anderen Kamera
     const img = new Image();
     img.onload = () => {
       this.frame = { ...frame, img };
@@ -65,10 +70,10 @@ export class Calibrator {
       if (!b || b.disabled) return;
       const a = b.dataset.cb;
       if (a === 'close') this.close();
-      else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(); }
+      else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(this.cam); }
       else if (a === 'undo') { this.points.pop(); this.render(); }
       else if (a === 'send' && this.points.length === 4 && this.frame) {
-        this.onSend(this.points, this.frame.w, this.frame.h);
+        this.onSend(this.points, this.frame.w, this.frame.h, this.cam);
         this.close();
       }
     });
@@ -108,6 +113,8 @@ export class Calibrator {
   render() {
     if (!this.el) return;
     const n = this.points.length;
+    const name = this.camName?.(this.cam) || '';
+    this.el.querySelector('#cb-title').textContent = `Kamera kalibrieren${name ? ` · ${name}` : ''}`;
     this.el.querySelector('.calib-mini').innerHTML = miniBoardSVG(n, '#8b93a1', '#333');
     this.el.querySelector('.calib-text').innerHTML = !this.frame ? 'Das iPhone schickt gleich ein Bild vom Board.'
       : n < 4
@@ -161,6 +168,7 @@ export class Calibrator {
   }
 
   close() {
+    this.cam = null;
     this.el?.remove();
     this.el = null;
     this.frame = null;

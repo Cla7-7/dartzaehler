@@ -31,7 +31,7 @@ Mit **Video-Datei testen** lässt sich die Erkennung an einem aufgenommenen Vide
 
 ### Trainingsmodus
 
-Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Im Kamera-Fenster am iPad (oder auf dem iPhone) „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
+Für ein lernendes Erkennungsmodell werden Beispiele gesammelt: Im Kamera-Fenster am iPad (oder auf dem iPhone) „Training“ einschalten. Nach jeder Aufnahme schickt die Kamera vergrößerte Ausschnitte der erkannten Darts ans iPad. Dort tippt man die Stelle an, an der die Spitze im Board steckt („Passt“ / „Kein Dart“). Zeigt der Ausschnitt den Dart nicht, öffnet „Ganzes Board“ das ganze Bild zum Markieren. Liegt die Kamera falsch, wird der Dart im Spiel gleich korrigiert. Zum Sammeln können zwei Handys gleichzeitig filmen (gleicher Code, verschiedene Blickwinkel): Die erste Kamera zählt im Spiel, die zweite liefert nur Trainingsbilder. Kalibriert wird jede im Kamera-Fenster am iPad. Die Beispiele bleiben auf dem iPad und lassen sich im Kamera-Fenster als ZIP (Bilder + `labels.json`) exportieren.
 
 ## Aufs iPad bringen
 
@@ -44,4 +44,5 @@ Reines HTML, CSS und JavaScript ohne Build-Schritt.
 
 - Lokal starten: `python3 -m http.server` im Ordner, dann `http://localhost:8000` öffnen
 - Tests der Spiellogik und Bilderkennung: `npm test` (Node 20+)
+- Erkennung an Trainingsdaten nachrechnen: Export entpacken, dann `python3 tools/replay.py <ordner>` (braucht Pillow), optional mit Einstellungen als JSON, z. B. `'{"refineTip": false}'`
 - Nach Änderungen in `sw.js` die `VERSION` hochzählen, damit das iPad die neue Version lädt.

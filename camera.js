@@ -52,8 +52,17 @@ const s = {
 
 // ---------- Verbindung zum Zähler ----------
 
+// Eigene Kennung dieses Geräts: Am iPad können mehrere Kameras hängen
+// (zum Training zwei Handys aus verschiedenen Winkeln).
+const CAM_ID = (() => {
+  let id = localStorage.getItem('dz-kamera-id');
+  if (!id) { id = Math.random().toString(36).slice(2, 8); localStorage.setItem('dz-kamera-id', id); }
+  return id;
+})();
+
 const link = new CameraLink(
   (msg) => {
+    if (msg.to && msg.to !== CAM_ID) return; // Nachricht für eine andere Kamera
     if (msg.type === 'hello') { sendStatus(); return; }
     if (msg.type === 'snap') { sendFrame(); return; }
     if (msg.type === 'calib') { applyRemoteCalib(msg); return; }
@@ -96,6 +105,14 @@ $('link-form').addEventListener('submit', (e) => {
 });
 if (s.code) { link.connect(s.code); setTimeout(sendStatus, 300); }
 
+/** Nachricht ans iPad, mit der Kennung dieser Kamera. */
+function send(msg) {
+  return link.send({ ...msg, cam: CAM_ID });
+}
+
+// Lebenszeichen, damit das iPad weiß, welche Kameras noch da sind.
+setInterval(() => { if (link.code) sendStatus(); }, 10000);
+
 // ---------- Fernsteuerung vom iPad ----------
 // Das iPhone lehnt irgendwo an und soll nicht angefasst werden. Darum kann
 // das iPad ein Standbild anfordern, darauf kalibrieren und das Training
@@ -105,7 +122,7 @@ const FRAME_MAX = 1280; // längste Seite des Standbilds fürs iPad
 
 function sendStatus() {
   if (!link.code) return;
-  link.send({
+  send({
     type: 'status',
     mode: s.mode,
     video: !!video.videoWidth,
@@ -123,7 +140,7 @@ function sendFrame() {
   c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
   const pts = s.mode === 'calibrate' && s.draft.length === 4 ? s.draft
     : s.calib && s.calib.vw === vw && s.calib.vh === vh ? s.calib.points : null;
-  link.send({
+  send({
     type: 'frame',
     image: c.toDataURL('image/jpeg', 0.85),
     w: c.width, h: c.height, vw, vh,
@@ -468,6 +485,17 @@ function loop() {
     toPlanar(data, r.pw, r.ph, r.planes);
     blurPlanes(r.planes, r.pw, r.ph, 3, r.blurred);
     const ev = r.detector.process(r.blurred, t0);
+    if (ev?.type === 'dart' && s.training && r.lastQuiet) {
+      // Bilder vor und nach dem Wurf, genau wie die Erkennung sie sieht:
+      // damit lässt sich die Erkennung später an echten Würfen nachrechnen.
+      ev.frames = { before: r.lastQuiet, after: Uint8ClampedArray.from(data) };
+    }
+    // Letztes ruhiges Bild merken (entspricht dem Referenzbild der Erkennung).
+    if (ev || !r.detector.changing) {
+      if (!r.lastQuiet) r.lastQuiet = new Uint8ClampedArray(data.length);
+      if (ev?.frames) r.lastQuiet = new Uint8ClampedArray(data.length);
+      r.lastQuiet.set(data);
+    }
     if (ev) { console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
     drawRun();
   }
@@ -489,7 +517,7 @@ function handleEvent(ev) {
   const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b };
   s.hits.push(hit);
   if (s.hits.length > 6) s.hits.shift();
-  link.send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
+  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
   if (s.training) captureSample(ev, hit);
@@ -586,6 +614,29 @@ function renderTraining() {
   $('train-info').textContent = `${s.sentSamples || 0} ans iPad`;
 }
 
+const BOARD_MAX = 900; // Kantenlänge des Ganz-Board-Bilds
+
+/** RGBA-Pixel als JPEG-dataURL (hohe Qualität, damit die Erkennung nachrechenbar bleibt). */
+function frameImage(pixels, w, h) {
+  const c = document.createElement('canvas');
+  c.width = w; c.height = h;
+  c.getContext('2d').putImageData(new ImageData(pixels, w, h), 0, 0);
+  return c.toDataURL('image/jpeg', 0.95);
+}
+
+/** Quadratisches Bild vom ganzen Board (Ausschnitt der Erkennung) als dataURL. */
+function boardImage(r) {
+  const vw = video.videoWidth, vh = video.videoHeight;
+  const side = Math.min(Math.max(r.crop.cw, r.crop.ch), vw, vh);
+  const sx = Math.max(0, Math.min(vw - side, r.crop.x0 + r.crop.cw / 2 - side / 2));
+  const sy = Math.max(0, Math.min(vh - side, r.crop.y0 + r.crop.ch / 2 - side / 2));
+  const size = Math.round(Math.min(BOARD_MAX, side));
+  const c = document.createElement('canvas');
+  c.width = size; c.height = size;
+  c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
+  return { image: c.toDataURL('image/jpeg', 0.85), size, box: { x: sx, y: sy, side } };
+}
+
 /** Bildausschnitt rund um den erkannten Dart aus dem vollen Kamerabild schneiden und senden. */
 function captureSample(ev, hit) {
   const r = s.run;
@@ -604,7 +655,15 @@ function captureSample(ev, hit) {
   c.width = size; c.height = size;
   c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
   const k = size / side;
-  const sent = link.send({
+  // Zusätzlich das ganze Board, falls der Ausschnitt den Dart verfehlt.
+  const board = boardImage(r);
+  const replay = ev.frames ? {
+    before: frameImage(ev.frames.before, r.pw, r.ph),
+    after: frameImage(ev.frames.after, r.pw, r.ph),
+    w: r.pw, h: r.ph, crop: r.crop, scale: r.scale, threshold: s.threshold,
+    tip: ev.tip, // Vorschlag in Pixeln dieser Bilder
+  } : null;
+  const sent = send({
     type: 'sample',
     id: hit.id, // gleiche ID wie der Dart, damit das iPad ihn korrigieren kann
     image: c.toDataURL('image/jpeg', 0.88),
@@ -614,6 +673,8 @@ function captureSample(ev, hit) {
     box: { x: sx, y: sy, side },
     video: { w: vw, h: vh },
     calib: s.calib?.points || null,
+    board,
+    replay,
     time: Date.now(),
   });
   if (sent) s.sentSamples = (s.sentSamples || 0) + 1;
