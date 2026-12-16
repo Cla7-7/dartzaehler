@@ -15,7 +15,7 @@ const MIME = {
   ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf',
   aif: 'audio/aiff', aiff: 'audio/aiff',
 };
-const ALIAS = { game_shot: 'gameshot', game_on: 'gameon', bust: 'busted', miss: 'outside', bullseye: 'bull', d25: 'bull', s25: '25' };
+const ALIAS = { game_shot: 'gameshot', game_on: 'gameon', bust: 'busted', miss: 'outside', bullseye: 'bull', d25: 'bull', s25: '25', treble: 'triple' };
 
 export function isAudioFile(name) {
   const base = String(name).split('/').pop();
@@ -44,11 +44,14 @@ export function isCallerKey(k) {
 
 /** Möglichkeiten (Liste von Clip-Folgen), einen Dart mit Sounds anzusagen. */
 export function dartClips(d) {
-  if (!d || d.seg === 0) return [['outside']];
+  // Letzte Möglichkeit: die Punkte des Darts ("60" für Triple 20), so wie ein
+  // Caller-Paket, das nur Summen enthält, sie ansagen würde.
+  if (!d || d.seg === 0) return [['outside'], ['0']];
   if (d.seg === BULL) return d.mult === 2 ? [['bull'], ['50']] : [['25']];
   const n = String(d.seg);
-  if (d.mult === 3) return [[`t${n}`], ['triple', n]];
-  if (d.mult === 2) return [[`d${n}`], ['double', n]];
+  const pts = String(d.seg * d.mult);
+  if (d.mult === 3) return [[`t${n}`], ['triple', n], [pts]];
+  if (d.mult === 2) return [[`d${n}`], ['double', n], [pts]];
   return [[`s${n}`], [n]];
 }
 
@@ -56,7 +59,7 @@ export function dartClips(d) {
 export function visitClips(info, { ct = false, finished = false, winnerName = '' } = {}) {
   if (finished) return [[soundKey(`gameshot_${winnerName}`)], ['gameshot']];
   if (!info) return [];
-  if (info.bust) return [['busted']];
+  if (info.bust) return [['busted'], ['0']]; // Caller sagen bei Bust "No score"
   if (ct) return [];
   return totalClips(info.total);
 }

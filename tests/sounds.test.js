@@ -49,6 +49,13 @@ test('Darts und Aufnahmen auf Sounds abbilden', () => {
   assert.deepEqual(pickClips(dartClips({ seg: 16, mult: 2 }), has), ['d16']);
   assert.deepEqual(pickClips(dartClips({ seg: 20, mult: 1 }), has), ['20']);
   assert.equal(pickClips(dartClips({ seg: 0, mult: 1 }), has), null);
+  // Paket nur mit Summen (wie ein Caller): Triple 20 -> "60", Daneben/Bust -> "0"
+  const sums = (k) => /^\d+$/.test(k);
+  assert.deepEqual(pickClips(dartClips({ seg: 20, mult: 3 }), sums), ['60']);
+  assert.deepEqual(pickClips(dartClips({ seg: 16, mult: 2 }), sums), ['32']);
+  assert.deepEqual(pickClips(dartClips({ seg: 0, mult: 1 }), sums), ['0']);
+  assert.deepEqual(pickClips(visitClips({ total: 0, bust: true }), sums), ['0']);
+  assert.equal(soundKey('treble.mp3'), 'triple');
   assert.deepEqual(pickClips(visitClips({ total: 180 }), has), ['180']);
   assert.deepEqual(pickClips(visitClips({ total: 0, bust: true }), has), ['busted']);
   assert.deepEqual(pickClips(visitClips(null, { finished: true, winnerName: 'Fabian' }), has), ['gameshot']);
