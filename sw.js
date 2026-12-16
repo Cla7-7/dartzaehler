@@ -1,9 +1,9 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v16';
+const VERSION = 'dz-v17';
 const FILES = [
   './', './index.html', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
-  './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './tipnet.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
+  './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './tipnet.js', './ask.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 // Nicht vorab geladen: models/*.onnx und vendor/ort/ (zusammen ca. 32 MB). Die braucht nur

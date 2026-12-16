@@ -8,7 +8,7 @@
 
 import {
   CALIB_POINTS, calibrate, applyH, boardMask, toPlanar, blurPlanes,
-  DartDetector, dartDirectionModel, scoreAt,
+  DartDetector, dartDirectionModel, scoreAt, scoreOptions,
 } from './vision.js';
 import { dartLabel } from './logic.js';
 import { CameraLink } from './link.js';
@@ -550,6 +550,20 @@ function loop() {
 }
 
 let nextId = 1;
+// Unsicherheit der Spitze in Pixeln eines 1080p-Bilds (an Fabians Testwürfen eingestellt).
+const NET_FRAMES = 3; // so viele Bilder nach dem Einschlag wertet das Netz aus
+const NET_SURE = 0.5; // ab dieser Netz-Sicherheit gilt die kleine Unsicherheit
+const TIP_PX_NET = 6;
+const TIP_PX_NET_UNSURE = 9;
+const TIP_PX_CV = 20;
+const ALT_MIN_SHARE = 0.1; // zweites Feld muss so viel der Umgebung ausmachen, sonst keine Nachfrage
+
+/** Mittel mehrerer Netz-Funde (Median je Achse, robust gegen einen Ausreißer). */
+function averageTips(list) {
+  if (!list.length) return null;
+  const med = (a) => { const v = [...a].sort((p, q) => p - q); const m = v.length >> 1; return v.length % 2 ? v[m] : (v[m - 1] + v[m]) / 2; };
+  return { x: med(list.map((t) => t.x)), y: med(list.map((t) => t.y)), score: Math.max(...list.map((t) => t.score)) };
+}
 // KI-Netz für die Spitze: lädt im Hintergrund, bis dahin zählt der Bildvergleich allein.
 s.net = 'aus'; // aus | lädt | bereit | fehler
 function startTipNet() {
@@ -575,23 +589,49 @@ async function handleEventNow(ev) {
   if (ev.type !== 'dart') return;
   ev.cvTip = ev.tip;
   let method = 'bild';
+  let netScore = 0;
+  const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920; // Videopixel je 1080p-Pixel
   if (s.net === 'bereit') {
     // Spitze vom Netz nahe der Stelle, die der Bildvergleich gefunden hat.
+    // Mehrere Bilder nach dem Einschlag, Mittelwert: glättet Bildrauschen.
     const vt = { x: ev.tip.x / r.scale + r.crop.x0, y: ev.tip.y / r.scale + r.crop.y0 };
-    const radius = (80 * Math.max(video.videoWidth, video.videoHeight)) / 1920;
-    const t = await findTipNet(video, vt.x, vt.y, radius).catch(() => null);
+    const radius = 80 * vscale;
+    const found = [];
+    for (let i = 0; i < NET_FRAMES && s.run === r; i++) {
+      if (i) await new Promise((ok) => setTimeout(ok, 60));
+      const t = await findTipNet(video, vt.x, vt.y, radius).catch(() => null);
+      if (t) found.push(t);
+    }
+    const t = averageTips(found);
     if (t && s.run === r) {
       ev.tip = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
       method = 'ki';
+      netScore = t.score;
     }
   }
   const b = applyH(r.cal.toBoard, ev.tip.x, ev.tip.y);
   const sc = scoreAt(b.x, b.y);
+  // Wie genau ist die Spitze? Netz sicher: wenige Pixel, sonst deutlich mehr.
+  const uncertain = (method === 'ki' ? (netScore >= NET_SURE ? TIP_PX_NET : TIP_PX_NET_UNSURE) : TIP_PX_CV) * vscale * r.scale;
+  const opts = scoreOptions(r.cal.toBoard, ev.tip.x, ev.tip.y, uncertain);
+  // Nachfragen: knapp am Draht, oder das Netz hat keine Spitze gefunden (dann
+  // ist der Bildvergleich oft ein ganzes Feld daneben). Daneben (–) ohne Netz
+  // wird nicht nachgefragt: das ist meist ein echter Fehlwurf.
+  const pick = (list) => list.slice(0, 2).map(({ seg, mult }) => ({ seg, mult }));
+  let alt = null;
+  let why = '';
+  if (method === 'bild' && s.net === 'bereit') { if (sc.seg !== 0) { alt = pick(opts); why = 'unsicher'; } }
+  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE) { alt = pick(opts); why = 'draht'; }
   const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b, method };
-  console.debug('[Kamera] Spitze per', method, hit.label);
+  if (alt) hit.label += '?';
+  console.debug('[Kamera] Spitze per', method, hit.label, JSON.stringify({
+    score: +netScore.toFixed(3), b: [+b.x.toFixed(1), +b.y.toFixed(1)], n: ev.cvTip === ev.tip ? 0 : NET_FRAMES,
+    opts: [3, 5, 8, 12, 16].map((px) => scoreOptions(r.cal.toBoard, ev.tip.x, ev.tip.y, px * vscale * r.scale)
+      .map((o) => `${dartLabel(o)}:${o.share.toFixed(2)}`).join(' ')),
+  }));
   s.hits.push(hit);
   if (s.hits.length > 6) s.hits.shift();
-  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
+  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
   if (s.training) captureSample(ev, hit);
