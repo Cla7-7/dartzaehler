@@ -47,6 +47,26 @@ print('Probleme je Feld:', ', '.join(f'{k} {v}' for k, v in problems.most_common
 lazy = [s['file'] for s in darts if s.get('tip') and s.get('size') == 900 and s['tip'] == {'x': 450, 'y': 450}]
 if lazy:
     print('Vermutlich nicht markiert (Spitze in der Bildmitte):', ', '.join(lazy))
+# Ab Version 27: alle Kamera-Darts im Spiel -> Accuracy und Recall mit 95-%-Konfidenzintervall.
+cam = [e for e in json.load(open(os.path.join(args[0], 'labels.json'))).get('cameraDarts', []) if e.get('time', 0) > since]
+if cam:
+    n_cam, n_ue = len(cam), man.get('übersehen', 0)
+    n_ko = man.get('korrigiert', 0)
+    asked = sum(1 for e in cam if e.get('asked'))
+
+    def wilson(k, n, z=1.96):
+        if not n:
+            return 0, 0
+        p = k / n; d = 1 + z * z / n; c = (p + z * z / (2 * n)) / d
+        h = z * ((p * (1 - p) / n + z * z / (4 * n * n)) ** .5) / d
+        return 100 * (c - h), 100 * (c + h)
+
+    total = n_cam + n_ue  # alle echten Darts im Spiel
+    ok_n = n_cam - n_ko
+    lo, hi = wilson(ok_n, total)
+    print(f'Spiel: Accuracy {ok_n}/{total} = {100 * ok_n / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %)')
+    lo, hi = wilson(n_cam, total)
+    print(f'Spiel: Recall {n_cam}/{total} = {100 * n_cam / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %), davon nachgefragt {asked}')
 print('Kalibrierungen:', len({json.dumps(s.get('calib')) for s in samples}),
       '| Videogröße:', dict(collections.Counter(f'{s["video"]["w"]}x{s["video"]["h"]}' for s in samples if s.get('video'))))
 print(f'Neuester Wurf: --since={samples[-1]["time"]}')

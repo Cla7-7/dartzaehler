@@ -21,6 +21,7 @@ import {
   Announcer, dartSpeech, visitSpeech, shouldSpeak, speechMode, speechRate, voiceLabel, voiceQuality,
   SPEECH_MODES, SPEECH_LABEL, SPEECH_RATES, RATE_LABEL,
 } from './speech.js';
+import { Caller, dartClips, visitClips, readSoundFiles, savePack, loadPack, clearPack } from './sounds.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -35,14 +36,46 @@ announcer.setVoice(settings.voice);
 globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (ui.dialog === 'speech') render(); });
 let dartSource = 'tipp'; // Herkunft des gerade eingetragenen Darts
 
-function speak(text, source) {
-  if (shouldSpeak(speech, source)) announcer.say(text);
+// Eigenes Soundpaket (nur lokal gespeichert); ohne Paket spricht die Computerstimme.
+const caller = new Caller(announcer);
+let soundInfo = { state: 'laden' }; // laden | leer | ok | liest | fehler
+loadPack().then((p) => { caller.setPack(p); soundInfo = p ? { state: 'ok', name: p.name, count: p.sounds.size } : { state: 'leer' }; })
+  .catch(() => { soundInfo = { state: 'leer' }; });
+
+/** job = { alts: Sound-Möglichkeiten, text: Rückfall für die Computerstimme } */
+function speak(job, source) {
+  if (shouldSpeak(speech, source)) caller.say(job);
+}
+
+async function loadSoundFiles(files) {
+  if (!files.length) return;
+  soundInfo = { state: 'liest' };
+  render();
+  try {
+    const pack = await readSoundFiles(files);
+    if (!pack.sounds.size) throw new Error('Keine passenden Sounddateien gefunden (z. B. 180.mp3, t20.mp3, busted.mp3).');
+    await savePack(pack);
+    caller.setPack(pack);
+    soundInfo = { state: 'ok', name: pack.name, count: pack.sounds.size };
+    caller.unlock();
+    speechSample();
+  } catch (err) {
+    soundInfo = { state: 'fehler', text: err.message || 'Laden fehlgeschlagen.' };
+  }
+  render();
+}
+
+async function removeSounds() {
+  await clearPack().catch(() => {});
+  caller.setPack(null);
+  soundInfo = { state: 'leer' };
+  render();
 }
 
 function setSpeech(mode) {
   speech = mode;
   store.saveSettings({ ...store.loadSettings(), speech });
-  if (mode === 'aus') announcer.stop();
+  if (mode === 'aus') caller.stop();
 }
 
 function setSpeechRate(key) {
@@ -58,11 +91,10 @@ function setVoice(uri) {
 }
 
 function speechSample() {
-  announcer.stop();
-  announcer.say('Tripel 20');
-  announcer.say('Tripel 20');
-  announcer.say('Tripel 20');
-  announcer.say('Gesamt 180');
+  caller.stop();
+  const t20 = { seg: 20, mult: 3 };
+  for (let k = 0; k < 3; k++) caller.say({ alts: dartClips(t20), text: dartSpeech(t20) });
+  caller.say({ alts: visitClips({ total: 180 }), text: 'Gesamt 180' });
 }
 
 const ui = {
@@ -169,6 +201,7 @@ function play(g) {
 
 function startGame(players) {
   dropAsks();
+  if (speech !== 'aus') caller.say({ alts: [['gameon']], text: '' }); // nur mit Soundpaket
   game = {
     mode: ui.setup.mode,
     startScore: ui.setup.startScore,
@@ -242,7 +275,7 @@ function enterDart(seg, forcedMult) {
     ui.mod = 1;
     const after = play(game);
     if (after.finished) game.darts = game.darts.slice(0, after.usedDarts);
-    speak(`Geändert: ${dartSpeech(dart)}`, dartSource);
+    speak({ alts: dartClips(dart), text: `Geändert: ${dartSpeech(dart)}` }, dartSource);
     persistGame();
     render();
     return;
@@ -258,9 +291,10 @@ function enterDart(seg, forcedMult) {
   persistGame();
 
   const info = visitEndInfo(before, after);
-  const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
-  speak(dartSpeech(dart), dartSource);
-  if (end) speak(end, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
+  const endOpts = { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' };
+  const end = visitSpeech(info, endOpts);
+  speak({ alts: dartClips(dart), text: dartSpeech(dart) }, dartSource);
+  if (end) speak({ alts: visitClips(info, endOpts), text: end }, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
   if (after.finished) { hideToast(); refreshTrainNew(); if (reviewer.count) reviewer.open(); }
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
@@ -516,7 +550,10 @@ function applyCameraDart(item, chosen) {
   const before = game.darts.length;
   dartSource = 'kamera';
   try { enterDart(seg, mult); } finally { dartSource = 'tipp'; }
-  if (game.darts.length > before) cameraDarts.set(msg.id, game.darts.length - 1);
+  if (game.darts.length > before) {
+    cameraDarts.set(msg.id, game.darts.length - 1);
+    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen });
+  }
   answer(chosen ? 'nachgefragt' : '');
 }
 
@@ -1015,7 +1052,9 @@ function renderSpeech() {
       <div class="seg">${SPEECH_MODES.map((m) => `<button data-action="set-speech" data-v="${m}" aria-pressed="${speech === m}">${SPEECH_LABEL[m]}</button>`).join('')}</div>
       <h3>Tempo</h3>
       <div class="seg">${Object.keys(SPEECH_RATES).map((k) => `<button data-action="set-rate" data-v="${k}" aria-pressed="${rate === k}">${RATE_LABEL[k]}</button>`).join('')}</div>
-      <h3>Stimme</h3>
+      <h3>Soundpaket</h3>
+      ${renderSoundPack()}
+      <h3>Computerstimme${soundInfo.state === 'ok' ? ' (für Ansagen, die im Paket fehlen)' : ''}</h3>
       <div class="voices">${list}</div>
       <p class="muted">${better ? '' : 'Bessere Stimmen: '}Auf dem iPad unter Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch eine Stimme mit „Premium“ oder „Erweitert“ laden (z. B. Anna). Danach die App neu öffnen, dann erscheint sie hier.</p>
       <div class="row">
@@ -1025,6 +1064,18 @@ function renderSpeech() {
       </div>
     </div>
   </div>`;
+}
+
+function renderSoundPack() {
+  const si = soundInfo;
+  const pick = (label) => `<label class="btn" style="display:inline-flex;align-items:center">${label}<input type="file" multiple accept="audio/*,.mp3,.wav,.m4a,.zip,application/zip" data-input="sounds" hidden></label>`;
+  if (si.state === 'liest') return '<p class="muted">Sounds werden gelesen und gespeichert …</p>';
+  const msg = si.state === 'ok'
+    ? `<p><b>${esc(si.name)}</b>: ${si.count} Ansagen, nur auf diesem Gerät gespeichert.</p>`
+    : si.state === 'fehler' ? `<p class="bust-tag">${esc(si.text)}</p>`
+      : '<p class="muted">Eigene Sounddateien (z. B. eines Callers) als ZIP oder mehrere Dateien auswählen. Sie bleiben nur auf diesem Gerät. Dateinamen wie bei „Tools for Autodarts“: 180.mp3, t20.mp3, d16.mp3, bull.mp3, outside.mp3, busted.mp3, gameshot.mp3.</p>';
+  return `${msg}<div class="row">${pick(si.state === 'ok' ? 'Anderes Paket laden' : 'Soundpaket laden')}
+    ${si.state === 'ok' ? '<button class="btn" data-action="sounds-remove">Entfernen</button>' : ''}</div>`;
 }
 
 function renderAbort() {
@@ -1102,7 +1153,7 @@ function renderPlayers() {
 // ---------- Ereignisse ----------
 
 app.addEventListener('click', (e) => {
-  announcer.unlock();
+  caller.unlock();
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const a = el.dataset.action;
@@ -1148,6 +1199,7 @@ app.addEventListener('click', (e) => {
     case 'set-rate': setSpeechRate(el.dataset.v); break;
     case 'set-voice': setVoice(el.dataset.uri); break;
     case 'speech-sample': speechSample(); return;
+    case 'sounds-remove': removeSounds(); return;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
     case 'open-camera':
@@ -1218,6 +1270,7 @@ app.addEventListener('submit', (e) => {
 });
 
 app.addEventListener('change', async (e) => {
+  if (e.target.dataset.input === 'sounds') { loadSoundFiles([...(e.target.files || [])]); return; }
   if (e.target.dataset.input !== 'import') return;
   const file = e.target.files && e.target.files[0];
   if (!file) return;

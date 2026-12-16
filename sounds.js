@@ -1,0 +1,294 @@
+// Eigenes Soundpaket für die Ansage (z. B. ein Caller wie bei „Tools for
+// Autodarts“). Der Nutzer wählt die Sounddateien oder ein ZIP am iPad selbst
+// aus; sie bleiben nur lokal im Browser (IndexedDB). Nichts davon liegt im
+// Repo, und die App lädt nichts von fremden Servern.
+//
+// Dateinamen wie bei Tools for Autodarts: 0–180 (Punkte der Aufnahme),
+// s20/d16/t20, bull, outside, busted, gameshot, gameon, double, triple.
+// Fehlt eine Datei, spricht die Computerstimme.
+
+import { BULL } from './logic.js';
+
+const AUDIO_EXT = /\.(mp3|wav|m4a|aac|mp4|ogg|oga|opus|webm|caf|aif|aiff)$/i;
+const MIME = {
+  mp3: 'audio/mpeg', wav: 'audio/wav', m4a: 'audio/mp4', aac: 'audio/aac', mp4: 'audio/mp4',
+  ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf',
+  aif: 'audio/aiff', aiff: 'audio/aiff',
+};
+const ALIAS = { game_shot: 'gameshot', game_on: 'gameon', bust: 'busted', miss: 'outside', bullseye: 'bull', d25: 'bull', s25: '25' };
+
+export function isAudioFile(name) {
+  const base = String(name).split('/').pop();
+  return AUDIO_EXT.test(base) && !base.startsWith('._') && !/(^|\/)__MACOSX\//.test(name);
+}
+
+export function mimeOf(name) {
+  return MIME[String(name).split('.').pop().toLowerCase()] || 'audio/mpeg';
+}
+
+/** Dateiname -> Schlüssel, z. B. "Russ Bray/T20.mp3" -> "t20", "Game-Shot+1.mp3" -> "gameshot". */
+export function soundKey(name) {
+  let k = String(name).split('/').pop().replace(/\.[^.]+$/, '').trim().toLowerCase();
+  k = k.replace(/[\s-]+/g, '_').replace(/\+\d+$/, '');
+  return ALIAS[k] || k;
+}
+
+/** Schlüssel, die die App abspielen kann (alles andere wird nicht gespeichert). */
+export function isCallerKey(k) {
+  if (/^\d{1,3}$/.test(k)) return Number(k) <= 180 && String(Number(k)) === k;
+  const m = /^([sdt])(\d{1,2})$/.exec(k);
+  if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 20;
+  return ['bull', 'outside', 'busted', 'gameshot', 'gameon', 'double', 'triple'].includes(k)
+    || /^gameshot_.+/.test(k);
+}
+
+/** Möglichkeiten (Liste von Clip-Folgen), einen Dart mit Sounds anzusagen. */
+export function dartClips(d) {
+  if (!d || d.seg === 0) return [['outside']];
+  if (d.seg === BULL) return d.mult === 2 ? [['bull'], ['50']] : [['25']];
+  const n = String(d.seg);
+  if (d.mult === 3) return [[`t${n}`], ['triple', n]];
+  if (d.mult === 2) return [[`d${n}`], ['double', n]];
+  return [[`s${n}`], [n]];
+}
+
+/** Möglichkeiten für das Ende einer Aufnahme bzw. des Spiels (Cut Throat: keine). */
+export function visitClips(info, { ct = false, finished = false, winnerName = '' } = {}) {
+  if (finished) return [[soundKey(`gameshot_${winnerName}`)], ['gameshot']];
+  if (!info) return [];
+  if (info.bust) return [['busted']];
+  if (ct) return [];
+  return [[String(info.total)]];
+}
+
+/** Erste Clip-Folge, deren Sounds alle vorhanden sind (oder null). */
+export function pickClips(alts, has) {
+  for (const seq of alts || []) if (seq.length && seq.every((k) => has(k))) return seq;
+  return null;
+}
+
+// ---------- ZIP lesen (gespeichert oder deflate) ----------
+
+/** ZIP (ArrayBuffer) -> [{ name, data: Uint8Array }]. Nutzt DecompressionStream. */
+export async function unzip(buf, keep = () => true) {
+  const u8 = new Uint8Array(buf);
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength);
+  let eocd = -1;
+  for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) {
+    if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  }
+  if (eocd < 0) throw new Error('Keine gültige ZIP-Datei.');
+  const count = dv.getUint16(eocd + 10, true);
+  let p = dv.getUint32(eocd + 16, true);
+  const out = [];
+  const dec = new TextDecoder();
+  for (let n = 0; n < count; n++) {
+    if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('ZIP-Datei ist beschädigt.');
+    const method = dv.getUint16(p + 10, true);
+    const csize = dv.getUint32(p + 20, true);
+    const nameLen = dv.getUint16(p + 28, true);
+    const extraLen = dv.getUint16(p + 30, true);
+    const commentLen = dv.getUint16(p + 32, true);
+    const local = dv.getUint32(p + 42, true);
+    const name = dec.decode(u8.subarray(p + 46, p + 46 + nameLen));
+    p += 46 + nameLen + extraLen + commentLen;
+    if (name.endsWith('/') || !keep(name)) continue;
+    const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+    const raw = u8.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = raw.slice();
+    else if (method === 8) data = await inflateRaw(raw);
+    else continue; // andere Verfahren überspringen
+    out.push({ name, data });
+  }
+  return out;
+}
+
+async function inflateRaw(raw) {
+  const stream = new Blob([raw]).stream().pipeThrough(new DecompressionStream('deflate-raw'));
+  return new Uint8Array(await new Response(stream).arrayBuffer());
+}
+
+/**
+ * Ausgewählte Dateien (Audio und/oder ZIP) -> { name, sounds: Map(key -> Blob), skipped }.
+ * Nur bekannte Ansagen werden behalten; bei mehreren Dateien gleichen Namens die erste.
+ */
+export async function readSoundFiles(files) {
+  const sounds = new Map();
+  let skipped = 0;
+  let name = '';
+  const add = (fname, blob) => {
+    const k = soundKey(fname);
+    if (!isCallerKey(k)) { skipped++; return; }
+    if (!sounds.has(k)) sounds.set(k, blob);
+  };
+  for (const f of files) {
+    if (/\.zip$/i.test(f.name)) {
+      name ||= f.name.replace(/\.zip$/i, '');
+      const entries = await unzip(await f.arrayBuffer(), isAudioFile);
+      for (const e of entries) add(e.name, new Blob([e.data], { type: mimeOf(e.name) }));
+    } else if (isAudioFile(f.name)) {
+      add(f.name, f);
+    } else skipped++;
+  }
+  if (!name) {
+    const dir = files.map((f) => (f.webkitRelativePath || '').split('/')[0]).find(Boolean);
+    name = dir || 'Eigenes Soundpaket';
+  }
+  return { name: name.replace(/[_-]+/g, ' ').trim(), sounds, skipped };
+}
+
+// ---------- Speicher (IndexedDB) ----------
+
+const DB_NAME = 'dz-sounds';
+
+function openDb() {
+  return new Promise((resolve, reject) => {
+    const req = indexedDB.open(DB_NAME, 1);
+    req.onupgradeneeded = () => {
+      req.result.createObjectStore('clips');
+      req.result.createObjectStore('meta');
+    };
+    req.onsuccess = () => resolve(req.result);
+    req.onerror = () => reject(req.error);
+  });
+}
+
+function done(tx) {
+  return new Promise((resolve, reject) => {
+    tx.oncomplete = () => resolve();
+    tx.onerror = () => reject(tx.error);
+    tx.onabort = () => reject(tx.error || new Error('Speichern abgebrochen'));
+  });
+}
+
+export async function savePack(pack) {
+  // Erst alles lesen: eine IndexedDB-Transaktion endet, sobald auf etwas anderes gewartet wird.
+  // Safari speichert Blobs in IndexedDB zuverlässig erst als ArrayBuffer.
+  const items = await Promise.all([...pack.sounds].map(async ([k, b]) => [k, { type: b.type, data: await b.arrayBuffer() }]));
+  const db = await openDb();
+  const tx = db.transaction(['clips', 'meta'], 'readwrite');
+  tx.objectStore('clips').clear();
+  for (const [k, v] of items) tx.objectStore('clips').put(v, k);
+  tx.objectStore('meta').put({ name: pack.name, count: items.length, savedAt: Date.now() }, 'pack');
+  await done(tx);
+  db.close();
+}
+
+export async function loadPack() {
+  const db = await openDb();
+  const tx = db.transaction(['clips', 'meta'], 'readonly');
+  const meta = await req(tx.objectStore('meta').get('pack'));
+  const sounds = new Map();
+  if (meta) {
+    const keys = await req(tx.objectStore('clips').getAllKeys());
+    const vals = await req(tx.objectStore('clips').getAll());
+    keys.forEach((k, i) => sounds.set(k, new Blob([vals[i].data], { type: vals[i].type })));
+  }
+  db.close();
+  return meta ? { name: meta.name, sounds } : null;
+}
+
+export async function clearPack() {
+  const db = await openDb();
+  const tx = db.transaction(['clips', 'meta'], 'readwrite');
+  tx.objectStore('clips').clear();
+  tx.objectStore('meta').clear();
+  await done(tx);
+  db.close();
+}
+
+function req(r) {
+  return new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
+}
+
+// ---------- Abspielen ----------
+
+/**
+ * Spielt Ansagen nacheinander ab: Sounds aus dem Paket, sonst Computerstimme.
+ * job = { alts: [[key, ...], ...], text }
+ */
+export class Caller {
+  constructor(announcer, AudioCtx = globalThis.AudioContext || globalThis.webkitAudioContext) {
+    this.announcer = announcer;
+    this.AudioCtx = AudioCtx;
+    this.ctx = null;
+    this.pack = null; // { name, sounds: Map }
+    this.buffers = new Map();
+    this.queue = [];
+    this.running = false;
+    this.current = null;
+    this.gen = 0;
+  }
+
+  setPack(pack) {
+    this.stop();
+    this.pack = pack && pack.sounds.size ? pack : null;
+    this.buffers.clear();
+  }
+
+  has(k) {
+    return !!this.pack?.sounds.has(k);
+  }
+
+  /** Beim ersten Tipp aufrufen: iOS gibt Ton erst nach einer Berührung frei. */
+  unlock() {
+    this.announcer.unlock();
+    if (!this.AudioCtx) return;
+    try {
+      if (!this.ctx) this.ctx = new this.AudioCtx();
+      if (this.ctx.state === 'suspended') this.ctx.resume();
+    } catch { /* ohne Web Audio bleibt die Computerstimme */ }
+  }
+
+  say(job) {
+    if (!this.pack) { if (job.text) this.announcer.say(job.text); return; }
+    this.queue.push(job);
+    if (!this.running) this.run();
+  }
+
+  stop() {
+    this.gen++;
+    this.queue = [];
+    try { this.current?.stop(); } catch { /* schon zu Ende */ }
+    this.current = null;
+    this.running = false;
+    this.announcer.stop();
+  }
+
+  async run() {
+    this.running = true;
+    const gen = this.gen;
+    while (this.queue.length && gen === this.gen) {
+      const job = this.queue.shift();
+      try {
+        const seq = this.ctx ? pickClips(job.alts, (k) => this.has(k)) : null;
+        if (seq) for (const k of seq) { if (gen !== this.gen) break; await this.play(k); }
+        else if (job.text) await this.announcer.sayAndWait(job.text);
+      } catch { /* nächste Ansage */ }
+    }
+    if (gen === this.gen) this.running = false;
+  }
+
+  async buffer(k) {
+    if (!this.buffers.has(k)) {
+      const data = await this.pack.sounds.get(k).arrayBuffer();
+      this.buffers.set(k, await new Promise((res, rej) => this.ctx.decodeAudioData(data, res, rej)));
+    }
+    return this.buffers.get(k);
+  }
+
+  async play(k) {
+    const buf = await this.buffer(k);
+    await new Promise((resolve) => {
+      const src = this.ctx.createBufferSource();
+      src.buffer = buf;
+      src.connect(this.ctx.destination);
+      src.onended = () => resolve();
+      this.current = src;
+      src.start();
+      setTimeout(resolve, buf.duration * 1000 + 500); // falls onended ausbleibt
+    });
+    this.current = null;
+  }
+}
