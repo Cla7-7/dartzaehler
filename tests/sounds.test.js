@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import { deflateRawSync, crc32 } from 'node:zlib';
 import {
   soundKey, isCallerKey, isAudioFile, dartClips, visitClips, pickClips, unzip, readSoundFiles, Caller,
+  RECORD_ITEMS, trimSilence, encodeWav, extOf,
 } from '../sounds.js';
 
 /** Kleines ZIP bauen: files [{ name, data, deflate }] */
@@ -105,4 +106,35 @@ test('Caller: Sounds nacheinander, sonst Computerstimme', async () => {
   c.say({ alts: visitClips({ total: 60 }), text: 'Gesamt 60' });
   while (c.running) await new Promise((r) => setTimeout(r, 5));
   assert.deepEqual(log, ['clip:triple', 'clip:20', 'tts:Gesamt 60']);
+});
+
+test('Eigene Aufnahmen: Liste, Gesamt + Zahl, Stille schneiden, WAV', () => {
+  const grund = RECORD_ITEMS.filter((x) => x.group === 'grund');
+  assert.equal(grund.length, 29);
+  assert.ok(RECORD_ITEMS.every((x) => isCallerKey(x.key)));
+  assert.ok(!RECORD_ITEMS.some((x) => x.key === '101'));
+  assert.deepEqual(pickClips(visitClips({ total: 140 }), (k) => ['100', '40'].includes(k)), ['100', '40']);
+  assert.deepEqual(pickClips(visitClips({ total: 140 }), (k) => ['100', '40', '140'].includes(k)), ['140']);
+  assert.deepEqual(pickClips(visitClips({ total: 140 }), (k) => ['gesamt', '100', '40'].includes(k)), ['gesamt', '100', '40']);
+  assert.equal(new Set(RECORD_ITEMS.map((x) => x.key)).size, RECORD_ITEMS.length);
+  const has = (k) => ['gesamt', '15', '60'].includes(k);
+  assert.deepEqual(pickClips(visitClips({ total: 15 }), has), ['gesamt', '15']);
+  assert.deepEqual(pickClips(visitClips({ total: 60 }), (k) => k === '60'), ['60']);
+
+  const sr = 1000;
+  const x = new Float32Array(1000);
+  for (let i = 400; i < 600; i++) x[i] = Math.sin(i) * 0.5;
+  const cut = trimSilence(x, sr, 0.02, 10);
+  assert.ok(cut.length >= 190 && cut.length <= 225, String(cut.length));
+  assert.equal(trimSilence(new Float32Array(100), sr).length, 0);
+
+  const wav = encodeWav(new Float32Array([0, 1, -1]), 22050);
+  assert.equal(wav.length, 44 + 6);
+  assert.equal(new TextDecoder().decode(wav.subarray(0, 4)), 'RIFF');
+  const dv = new DataView(wav.buffer);
+  assert.equal(dv.getUint32(24, true), 22050);
+  assert.equal(dv.getInt16(46, true), 32767);
+  assert.equal(dv.getInt16(48, true), -32768);
+  assert.equal(extOf('audio/wav'), 'wav');
+  assert.equal(extOf('audio/mp4'), 'm4a');
 });

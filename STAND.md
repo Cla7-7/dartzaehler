@@ -24,6 +24,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- Eigene Ansage aufnehmen (Version 30) am iPad: Mikrofon-Freigabe, Qualität, Pausen beim Zusammensetzen („Triple“ + „20“).
 - Eigenes Soundpaket (Version 27) auf dem iPad: ZIP über die Dateien-App wählen, Ton nach erstem Tipp, Pausen zwischen den Clips.
 - Version 25: ganzes Board beim Markieren, Zoom mit zwei Fingern, Ablauf am Spielende (markieren, exportieren oder überspringen).
 - Startseite https://cla7-7.github.io/dartzaehler/start.html und Versionsanzeige (Version 24) auf iPad und iPhone.
@@ -45,6 +46,7 @@ Bilder nur für wenige Fehlerfälle ansehen.
 Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Ab Version 28 auch Accuracy/Recall im Spiel. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 16.12. Eigene Ansage aufnehmen (`recorder.js`): Fenster „Ansage“ → „Selbst aufnehmen“, 29 Pflicht-Aufnahmen (1–20, 25, Bull, Double, Triple, Daneben, Gesamt, Überworfen, Spiel gewonnen, Game on), Summen 21–100 freiwillig; Stille wird abgeschnitten, WAV 22 kHz lokal, Export als ZIP. Summen über 100 werden aus „100“ + Rest zusammengesetzt, auch bei geladenen Paketen (Version 30).
 - 16.12. Kurze Flecken (oft nur das Flight sichtbar, v. a. oben bei 20/5/1/12) werden nicht mehr verworfen: das Netz sucht die Spitze bis ca. eine Dart-Länge entfernt in der Richtung, die die Kalibrierung für diese Stelle erwartet (gilt für jede Handy-Position). Spitzen schon steckender Darts werden ausgelassen, Netz-Sicherheit unter 0,3 führt zur Nachfrage. Nachgerechnet an den Exporten vom 16.12.: statt 13 von 35 nur noch 2 nicht erkannt (Version 29).
 - 16.12. Export enthält alle Kamera-Darts im Spiel (`cameraDarts`: Zeit, Feld, nachgefragt), `tools/summary.py` berechnet daraus Accuracy und Recall im Spiel mit 95-%-Konfidenzintervall (Version 28). Noch nicht erfasst: Phantom-Darts (False Positives), die per Rückgängig entfernt werden.
 - 16.12. Eigenes Soundpaket: im Fenster „Ansage“ ZIP oder Sounddateien wählen (Namen wie Tools for Autodarts: 180, t20, d16, bull, outside, busted, gameshot, gameon), nur lokal in IndexedDB, fehlende Ansagen spricht die Computerstimme (`sounds.js`, Version 27). Keine Sounddateien ins Repo.

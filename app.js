@@ -22,6 +22,7 @@ import {
   SPEECH_MODES, SPEECH_LABEL, SPEECH_RATES, RATE_LABEL,
 } from './speech.js';
 import { Caller, dartClips, visitClips, readSoundFiles, savePack, loadPack, clearPack } from './sounds.js';
+import { Recorder } from './recorder.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -64,6 +65,17 @@ async function loadSoundFiles(files) {
   }
   render();
 }
+
+const recorder = new Recorder({
+  getPack: () => caller.pack,
+  onChange: (pack) => {
+    caller.setPack(pack);
+    soundInfo = { state: 'ok', name: pack.name, count: pack.sounds.size };
+    if (ui.dialog === 'speech') render();
+  },
+  play: (key) => { caller.stop(); caller.say({ alts: [[key]], text: '' }); },
+  audioCtx: () => { caller.unlock(); return caller.ctx; },
+});
 
 async function removeSounds() {
   await clearPack().catch(() => {});
@@ -1075,6 +1087,7 @@ function renderSoundPack() {
     : si.state === 'fehler' ? `<p class="bust-tag">${esc(si.text)}</p>`
       : '<p class="muted">Eigene Sounddateien (z. B. eines Callers) als ZIP oder mehrere Dateien auswählen. Sie bleiben nur auf diesem Gerät. Dateinamen wie bei „Tools for Autodarts“: 180.mp3, t20.mp3, d16.mp3, bull.mp3, outside.mp3, busted.mp3, gameshot.mp3.</p>';
   return `${msg}<div class="row">${pick(si.state === 'ok' ? 'Anderes Paket laden' : 'Soundpaket laden')}
+    <button class="btn" data-action="sounds-record">${si.state === 'ok' ? 'Aufnahmen bearbeiten' : 'Selbst aufnehmen'}</button>
     ${si.state === 'ok' ? '<button class="btn" data-action="sounds-remove">Entfernen</button>' : ''}</div>`;
 }
 
@@ -1200,6 +1213,7 @@ app.addEventListener('click', (e) => {
     case 'set-voice': setVoice(el.dataset.uri); break;
     case 'speech-sample': speechSample(); return;
     case 'sounds-remove': removeSounds(); return;
+    case 'sounds-record': recorder.open(); return;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
     case 'open-camera':
