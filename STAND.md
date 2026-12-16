@@ -33,7 +33,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
-- 16.12. Übersehene und korrigierte Darts werden Trainingsdaten: trägt man bei laufender Kamera einen Dart von Hand ein oder ändert einen Kamera-Dart, schickt das Handy ein Bild vom ganzen Board (plus Vorher/Nachher), die Spitze wird am iPad markiert. Im Export `manual: übersehen|korrigiert`, `cameraLabel`, `replay.known` (schon erkannte Darts) (Version 23).
+- 16.12. Übersehene und korrigierte Darts werden Trainingsdaten: trägt man bei laufender Kamera einen Dart von Hand ein oder ändert einen Kamera-Dart, schickt das Handy ein Bild vom ganzen Board (plus Vorher/Nachher), die Spitze wird am iPad markiert. Im Export `manual: übersehen|korrigiert`, `cameraLabel`, `replay.known` (schon erkannte Darts). Am Spielende Hinweis „N neue Trainingsbilder, noch nicht exportiert“ mit Export-Taste (Version 23).
 - 16.12. Auto-Zoom misst nach jedem Schritt nach und geht zurück, wenn das Board angeschnitten ist (bei Fabian 5,0x mit abgeschnittener rechter Seite); Rand jetzt 220 mm um die Mitte (Version 22).
 - 16.12. Auto-Zoom: nach dem Finden des Boards zoomt die Kamera heran (falls Safari Zoom erlaubt) und kalibriert neu. Lagekontrolle: wird das Handy bewegt, pausiert das Zählen und die Kamera kalibriert sich selbst neu; beim Start wird immer neu kalibriert (Version 21).
 - 16.12. Ansage nach Fabians Test: Summe als „Gesamt 140“ mit kurzer Pause; Fenster „Ansage“ mit Stimmenwahl (Premium/Erweitert zuerst), Tempo und Probe (Version 20).

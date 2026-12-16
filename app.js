@@ -85,6 +85,7 @@ const ui = {
   cams: new Map(), // Kameras nach Kennung: { name, mode, video, calibrated, training, seen }
   scoringCam: null, // Kamera, deren Darts ins Spiel gehen (die anderen sammeln nur Trainingsbilder)
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
+  trainNew: null, // { total, manual }: seit dem letzten Export dazugekommen
 };
 
 let game = store.loadGame();
@@ -259,7 +260,7 @@ function enterDart(seg, forcedMult) {
   const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
   speak(dartSpeech(dart), dartSource);
   if (end) speak(end, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
-  if (after.finished) hideToast();
+  if (after.finished) { hideToast(); refreshTrainNew(); }
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
     else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
@@ -367,6 +368,7 @@ async function saveTrainingSample(sample, tip) {
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
+  if (game && play(game).finished) refreshTrainNew();
   // Spiel korrigieren: falscher Wert oder gar kein Dart.
   const idx = sample.manual ? null : cameraDarts.get(sample.id); // von Hand eingetragen: Wert steht schon
   if (game && idx != null && idx < game.darts.length) {
@@ -781,6 +783,7 @@ function renderResultCT(state) {
         <thead><tr><th>Spieler</th><th>Punkte</th><th>Marks</th><th>MPR</th><th>Darts</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      ${trainNote()}
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
@@ -813,6 +816,7 @@ function renderResult(state) {
         <thead><tr><th>Spieler</th><th>Ø 3 Darts</th><th>Darts</th><th>Höchste</th><th>180er</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      ${trainNote()}
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
@@ -922,14 +926,42 @@ function renderTrainClear() {
   </div>`;
 }
 
+/** Noch nicht exportierte Trainingsbeispiele zählen (für den Hinweis am Spielende). */
+function refreshTrainNew() {
+  const since = store.loadSettings().trainingExportedAt || 0;
+  training.countSince(since).then((n) => {
+    if (n.total === ui.trainNew?.total && n.manual === ui.trainNew?.manual) return;
+    ui.trainNew = n;
+    render();
+  }).catch(() => {});
+}
+
+function markExported() {
+  store.saveSettings({ ...store.loadSettings(), trainingExportedAt: Date.now() });
+  ui.trainNew = { total: 0, manual: 0 };
+  render();
+}
+
+/** Hinweis im Ergebnis-Fenster: neue Trainingsdaten exportieren. */
+function trainNote() {
+  const n = ui.trainNew;
+  if (!n?.total) return '';
+  return `<div class="train-note">
+      <span>${n.total} neue Trainingsbilder${n.manual ? `, davon ${n.manual} von Hand eingetragen` : ''}, noch nicht exportiert. Bitte exportieren und im Chat hochladen.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="train-export">Jetzt exportieren</button>
+    </div>`;
+}
+
 async function exportTraining() {
   const { blob, count } = await training.exportZip();
   if (!count) return;
   const name = `dart-training-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); return; } catch { /* abgebrochen */ }
+    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); markExported(); return; } catch { return; /* abgebrochen */ }
   }
+  markExported();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;
