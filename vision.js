@@ -575,6 +575,9 @@ export const DEFAULTS = {
   settleMs: 1500, // nach dem Ziehen der Darts so lange warten, bis Belichtung wieder ruhig ist
   maxDartShare: 0.06, // größere Änderungen sind Hand/Person (Anteil der Boardfläche)
   minElongation: 1.8, // ein Dart ist länglich
+  // Kurzer Fleck trotzdem melden (info.compact): von unten gefilmte Darts oben
+  // am Board wirken verkürzt. Die Kamera prüft ihn dann mit dem KI-Netz.
+  acceptCompact: false,
   groupGap: 10, // Pixelabstand, bis zu dem Teilstücke zum selben Dart gezählt werden
   channels: 1, // 1 = Graubild, 3 = Farbebenen
   shadowSpread: 0.14, // wie gleichmäßig ein Schatten die Farben abdunkelt
@@ -687,8 +690,14 @@ export class DartDetector {
     this.lastGroup = group.pixels;
     const shape = findTip(group.pixels, w);
     if (shape.elongation < o.minElongation) {
-      // Kein länglicher Fleck: kein Dart, aber neue Referenz, damit es nicht hängen bleibt.
+      // Kein länglicher Fleck: neue Referenz, damit es nicht hängen bleibt.
       this.resetReference(img);
+      if (o.acceptCompact) {
+        // Ohne Achse keine Spitze: Mitte melden, das Netz sucht die Spitze.
+        // dir: erwartete Richtung Spitze -> Flight aus der Kalibrierung (für jede Kamera-Position).
+        const dir = o.direction ? o.direction(shape.cx, shape.cy) : null;
+        return { type: 'dart', tip: { x: shape.cx, y: shape.cy }, info: { ...shape, area: group.area, method: 'kurz', compact: true, dir } };
+      }
       return { type: 'ignored', reason: 'kein länglicher Fleck', info: shape };
     }
     let tip = { x: shape.x, y: shape.y };

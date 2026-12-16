@@ -42,6 +42,7 @@ Bilder nur für wenige Fehlerfälle ansehen.
 Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 16.12. Kurze Flecken (oft nur das Flight sichtbar, v. a. oben bei 20/5/1/12) werden nicht mehr verworfen: das Netz sucht die Spitze bis ca. eine Dart-Länge entfernt in der Richtung, die die Kalibrierung für diese Stelle erwartet (gilt für jede Handy-Position). Spitzen schon steckender Darts werden ausgelassen, Netz-Sicherheit unter 0,3 führt zur Nachfrage. Nachgerechnet an den Exporten vom 16.12.: statt 13 von 35 nur noch 2 nicht erkannt (Version 27).
 - 16.12. Trainingsbeispiele merken sich Kamera-/App-Version und Netz (Version 26); fester Testsatz und `tools/modeltest.py` für den Modellverlauf (Start: tip640 35/39).
 - 16.12. Auswertungs-Verlauf als `docs/auswertungen.csv` statt Tabelle; Export 13:29 ausgewertet.
 - 16.12. Auswertung sparsam: `tools/summary.py` fasst einen Export kurz zusammen, `--since` (auch in `replay.py`) nimmt nur neue Würfe; Liste „Ausgewertete Exporte“ oben.
