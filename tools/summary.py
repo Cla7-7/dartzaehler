@@ -62,11 +62,20 @@ if cam:
         return 100 * (c - h), 100 * (c + h)
 
     total = n_cam + n_ue  # alle echten Darts im Spiel
-    ok_n = n_cam - n_ko
-    lo, hi = wilson(ok_n, total)
-    print(f'Spiel: Accuracy {ok_n}/{total} = {100 * ok_n / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %)')
-    lo, hi = wilson(n_cam, total)
-    print(f'Spiel: Recall {n_cam}/{total} = {100 * n_cam / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %), davon nachgefragt {asked}')
+    # Von Hand geändert: mit '?' = Nachfrage, richtige Taste fehlte (selbst eingetippt, Punkte stimmten);
+    # ohne '?' = Kamera hatte still falsch gezählt (nachträglich korrigiert).
+    kor = [s for s in darts if s.get('manual') == 'korrigiert']
+    ask_miss = sum(1 for s in kor if str(s.get('cameraLabel') or '').endswith('?'))
+    silent = len(kor) - ask_miss
+    auto_ok = n_cam - asked - silent
+    ask_ok = asked - ask_miss
+    for name, k in (('Automatisch richtig (ohne Nachfrage)', auto_ok),
+                    ('Richtig mit Nachfrage-Taste', auto_ok + ask_ok),
+                    ('Recall (Dart gefunden)', n_cam)):
+        lo, hi = wilson(k, total)
+        print(f'Spiel: {name} {k}/{total} = {100 * k / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %)')
+    print(f'Spiel: Nachfrage-Quote {asked}/{n_cam}, davon richtige Taste fehlte {ask_miss}; '
+          f'still falsch gezählt {silent}, übersehen {n_ue}')
 print('Kalibrierungen:', len({json.dumps(s.get('calib')) for s in samples}),
       '| Videogröße:', dict(collections.Counter(f'{s["video"]["w"]}x{s["video"]["h"]}' for s in samples if s.get('video'))))
 print(f'Neuester Wurf: --since={samples[-1]["time"]}')
