@@ -139,11 +139,19 @@ test('warpForOrientation: Mitte des Bilds zeigt das Bull, oben ist oben', () => 
 
 test('zoomFactorFor: kleines Board in der Mitte -> zoomen, Board am Rand -> nicht', async () => {
   const { zoomFactorFor } = await import('../autocalib.js');
-  // 1 mm = 0,5 px, Board mitten im 1000 x 1000-Bild: Zahlenring + Rand (205 mm) = 102,5 px, Platz bis 475 px
+  // 1 mm = 0,5 px, Board mitten im 1000 x 1000-Bild: Zahlenring + Rand (220 mm) = 110 px, Platz bis 475 px
   const mid = [0.5, 0, 500, 0, -0.5, 500, 0, 0, 1];
   const z = zoomFactorFor(mid, 1000, 1000);
-  assert.ok(Math.abs(z - 475 / 102.5) < 0.05, `z ${z}`);
+  assert.ok(Math.abs(z - 475 / 110) < 0.05, `z ${z}`);
   // Board am rechten Rand: kein Zoom möglich
   const edge = [0.5, 0, 880, 0, -0.5, 500, 0, 0, 1];
   assert.equal(zoomFactorFor(edge, 1000, 1000), 1);
+});
+
+test('zoomFactorFor raw: angeschnittenes Board meldet Werte unter 1', async () => {
+  const { zoomFactorFor } = await import('../autocalib.js');
+  // Board 1 mm = 2 px: Rand (220 mm) = 440 px, Platz nur 475 px um die Mitte, aber Board 200 px versetzt
+  const big = [2, 0, 700, 0, -2, 500, 0, 0, 1];
+  assert.ok(zoomFactorFor(big, 1000, 1000, { raw: true }) < 1);
+  assert.equal(zoomFactorFor(big, 1000, 1000), 1);
 });

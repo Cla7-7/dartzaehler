@@ -331,14 +331,65 @@ function setupZoom() {
   if (s.calib?.zoom) applyZoom(s.calib.zoom);
   z.oninput = () => applyZoom(Number(z.value));
 }
+/** Passt das Board (mit Zahlenring) ins Bild? Wert > 1: noch Platz, < 1: angeschnitten. */
+const room = (res, vw, vh) => zoomFactorFor(calibrate(res.points).toImage, vw, vh, { raw: true });
+
+/**
+ * Optisch heranzoomen, bis das Board das Bild füllt, ohne angeschnitten zu
+ * sein. Was ein Zoomwert wirklich vergrößert, ist je nach iPhone verschieden
+ * (mehrere Objektive), darum wird nach jedem Schritt nachgemessen und bei
+ * Bedarf halbiert (Intervallhalbierung zwischen passend und zu nah).
+ */
+async function autoZoom(res, zoom, vw, vh, run, step) {
+  const zmin = zoom.min || 1, zmax = Math.min(zoom.max || 1, 10);
+  const cur = s.zoomValue || currentZoom() || zmin;
+  let good = res.points && room(res, vw, vh) >= 0.98 ? { z: cur, res } : null;
+  if (!res.points || !good) {
+    // Nicht gefunden oder angeschnitten: erst ganz heraus und nochmal.
+    if (cur <= zmin * 1.05) return res;
+    step('Zoome heraus …');
+    await setZoom(zmin);
+    const again = await run();
+    if (!again.points) { await setZoom(cur); return res; }
+    good = { z: zmin, res: again };
+  }
+  const f = room(good.res, vw, vh);
+  if (f < 1.15) return good.res; // füllt das Bild schon
+  let lo = good.z, hi = Math.min(zmax, good.z * f);
+  if (hi < lo * 1.1) return good.res;
+  let last = good.z;
+  for (let i = 0; i < 4 && hi > lo * 1.08; i++) {
+    const z = i === 0 ? hi : Math.sqrt(lo * hi);
+    step(`Zoome auf das Board (${z.toFixed(1)}x) …`);
+    await setZoom(z);
+    last = z;
+    const r = await run();
+    const fits = r.points && room(r, vw, vh) >= 0.98;
+    console.debug('[Kamera] Zoom', z.toFixed(2), r.points ? room(r, vw, vh).toFixed(2) : r.error);
+    if (fits) {
+      good = { z, res: r };
+      lo = z;
+      if (room(r, vw, vh) < 1.15) break; // nah genug
+    } else hi = z;
+  }
+  if (last !== good.z) {
+    // Letzter Versuch war zu nah: zurück auf den besten Zoom und dort neu messen.
+    step(`Zoome zurück (${good.z.toFixed(1)}x) …`);
+    await setZoom(good.z);
+    const r = await run();
+    if (r.points) return r;
+  }
+  return good.res;
+}
+
 /** Zoom setzen und warten, bis das Bild nachgezogen hat. */
 async function setZoom(v) {
-  try { await s.track?.applyConstraints({ advanced: [{ zoom: v }] }); } catch { /* egal */ }
+  try { await s.track?.applyConstraints({ advanced: [{ zoom: v }] }); s.zoomValue = v; } catch { /* egal */ }
   $('zoom').value = v;
   await new Promise((r) => setTimeout(r, 1200));
 }
 function applyZoom(v) {
-  s.track?.applyConstraints({ advanced: [{ zoom: v }] }).catch(() => {});
+  s.track?.applyConstraints({ advanced: [{ zoom: v }] }).then(() => { s.zoomValue = v; }, () => {});
   $('zoom').value = v;
 }
 function currentZoom() {
@@ -384,26 +435,7 @@ async function startAuto() {
   const run = async () => { try { return await autoCalibrate(video, vw, vh, step); } catch (e) { return { error: e.message }; } };
   let res = await run();
   const zoom = s.track?.getCapabilities?.().zoom;
-  if (zoom && s.source === 'camera') {
-    const cur = currentZoom() || zoom.min || 1;
-    if (res.points) {
-      // Board gefunden: so nah heranzoomen, dass es (mit Surround) das Bild füllt, dann nochmal.
-      const want = Math.min(zoom.max, 6, cur * zoomFactorFor(calibrate(res.points).toImage, vw, vh));
-      if (want > cur * 1.1) {
-        step(`Zoome auf das Board (${want.toFixed(1)}x) …`);
-        await setZoom(want);
-        const again = await run();
-        if (again.points) res = again;
-        else { await setZoom(cur); res = await run(); }
-      }
-    } else if (cur > (zoom.min || 1) * 1.05) {
-      // Nicht gefunden, aber gezoomt: vielleicht ist das Board angeschnitten. Ganz heraus und nochmal.
-      step('Zoome heraus …');
-      await setZoom(zoom.min || 1);
-      const again = await run();
-      if (again.points) res = again; else await setZoom(cur);
-    }
-  }
+  if (zoom && s.source === 'camera') res = await autoZoom(res, zoom, vw, vh, run, step);
   s.auto = null;
   s.autoError = res.error || null;
   if (s.mode !== 'calibrate' || video.videoWidth !== vw || video.videoHeight !== vh) { sendStatus(); return; }
