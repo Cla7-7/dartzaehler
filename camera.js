@@ -11,6 +11,7 @@ import {
   DartDetector, dartDirectionModel, scoreAt, scoreOptions,
 } from './vision.js';
 import { dartLabel } from './logic.js';
+import { showVersion, versionOf } from './version.js';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
@@ -1002,3 +1003,5 @@ function captureSample(ev, hit) {
   if (sent) s.sentSamples = (s.sentSamples || 0) + 1;
   renderTraining();
 }
+
+showVersion(versionOf(import.meta.url), { dark: true });

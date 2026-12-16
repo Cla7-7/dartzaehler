@@ -10,6 +10,7 @@ import {
   replayCutThroat, cutThroatStats, isTarget, isDead, TARGETS, profileMpr,
 } from './cricket.js';
 import * as store from './storage.js';
+import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
 import { Reviewer } from './review.js';
 import { Calibrator } from './calib.js';
@@ -1220,3 +1221,5 @@ if (settings.camera) startCameraLink();
 if ('serviceWorker' in navigator) {
   navigator.serviceWorker.register('sw.js').catch(() => {});
 }
+
+showVersion(versionOf(import.meta.url));
