@@ -21,12 +21,14 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- KI-Spitzenerkennung auf dem iPhone: Ladezeit (ca. 25 MB beim ersten Mal) und Rechenzeit pro Dart.
 - Erster Export (15.12., 23 Würfe, 1080p): Kamera 13/21 richtig. Bei 6 von 8 Fehlern liegt der Vorschlag 35–90 px (Video) hinter der echten Spitze, Richtung zum Kamera-fernen Ende: Spitzensuche läuft zu weit. Export liegt in den Projektdateien unter dartzaehler/training/. Verbindung iPhone ↔ iPad und Trainingsmodus funktionieren damit auf echten Geräten.
 - Kalibrierung am iPad mit echtem Standbild vom iPhone.
 - Automatische Kalibrierung (Version 15) in Safari auf dem iPhone: Ladezeit beim ersten Mal (ca. 32 MB), Rechenzeit, Ergebnis.
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. KI-Spitzenerkennung: Bildvergleich findet den neuen Dart, dartscribe-Netz (models/tip640.onnx) die Spitze im 640er Ausschnitt; ohne Netz wie bisher. Browser-Test mit Fabians Videos 16/21 statt 13/21 (Version 16).
 - 16.12. Automatische Kalibrierung: Kamera findet Bull und Drahtkreuzungen (dartscribe, ONNX Runtime Web) und kalibriert sich nach dem Start selbst; am iPad „Automatisch kalibrieren“ oder „Von Hand“ (Version 15).
 - 16.12. Zwei Handys gleichzeitig im Trainingsmodus: jede Kamera hat eine Kennung, die erste zählt im Spiel, weitere liefern nur Trainingsbilder; Kalibrierung am iPad pro Kamera (Version 14).
 - 15.12. Training speichert Bilder vor/nach jedem Wurf; `tools/replay.py` rechnet die Erkennung damit nach (Version 13).

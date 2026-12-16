@@ -14,6 +14,7 @@ import { dartLabel } from './logic.js';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
+import { loadTipNet, findTipNet } from './tipnet.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -494,6 +495,7 @@ function startRun() {
   $('zoom-wrap').hidden = true;
   $('sens').value = 62 - s.threshold; // rechts = empfindlicher
   renderHits();
+  startTipNet();
   loop();
   sendStatus();
 }
@@ -548,17 +550,45 @@ function loop() {
 }
 
 let nextId = 1;
+// KI-Netz für die Spitze: lädt im Hintergrund, bis dahin zählt der Bildvergleich allein.
+s.net = 'aus'; // aus | lädt | bereit | fehler
+function startTipNet() {
+  if (s.net === 'bereit' || s.net === 'lädt') return;
+  s.net = 'lädt';
+  loadTipNet().then(() => { s.net = 'bereit'; }, (e) => { s.net = 'fehler'; console.warn('[Kamera] KI-Netz', e); });
+}
+
+let eventChain = Promise.resolve();
 function handleEvent(ev) {
+  // Nacheinander abarbeiten, damit die Reihenfolge der Darts erhalten bleibt.
+  eventChain = eventChain.then(() => handleEventNow(ev)).catch((e) => console.warn('[Kamera]', e));
+}
+
+async function handleEventNow(ev) {
   const r = s.run;
+  if (!r) return;
   if (ev.type === 'reset') {
     s.hits = [];
     renderHits();
     return;
   }
   if (ev.type !== 'dart') return;
+  ev.cvTip = ev.tip;
+  let method = 'bild';
+  if (s.net === 'bereit') {
+    // Spitze vom Netz nahe der Stelle, die der Bildvergleich gefunden hat.
+    const vt = { x: ev.tip.x / r.scale + r.crop.x0, y: ev.tip.y / r.scale + r.crop.y0 };
+    const radius = (80 * Math.max(video.videoWidth, video.videoHeight)) / 1920;
+    const t = await findTipNet(video, vt.x, vt.y, radius).catch(() => null);
+    if (t && s.run === r) {
+      ev.tip = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
+      method = 'ki';
+    }
+  }
   const b = applyH(r.cal.toBoard, ev.tip.x, ev.tip.y);
   const sc = scoreAt(b.x, b.y);
-  const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b };
+  const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b, method };
+  console.debug('[Kamera] Spitze per', method, hit.label);
   s.hits.push(hit);
   if (s.hits.length > 6) s.hits.shift();
   send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id });
@@ -621,7 +651,8 @@ function drawRun() {
   const st = $('det-status');
   const map = { bereit: ['bereit', 'chip ok'], Bewegung: ['Bewegung …', 'chip'], 'wartet auf Ruhe': ['prüfe …', 'chip'] };
   const [txt, cls] = map[r.detector.status] || [r.detector.status, 'chip'];
-  st.textContent = txt;
+  const net = { lädt: ' · KI lädt …', bereit: ' · KI', fehler: ' · ohne KI' }[s.net] || '';
+  st.textContent = txt + net;
   st.className = cls;
 }
 
@@ -705,7 +736,8 @@ function captureSample(ev, hit) {
     before: frameImage(ev.frames.before, r.pw, r.ph),
     after: frameImage(ev.frames.after, r.pw, r.ph),
     w: r.pw, h: r.ph, crop: r.crop, scale: r.scale, threshold: s.threshold,
-    tip: ev.tip, // Vorschlag in Pixeln dieser Bilder
+    tip: ev.cvTip || ev.tip, // Vorschlag des Bildvergleichs in Pixeln dieser Bilder
+    netTip: ev.cvTip && ev.cvTip !== ev.tip ? ev.tip : null, // Vorschlag des KI-Netzes
   } : null;
   const sent = send({
     type: 'sample',
