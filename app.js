@@ -477,7 +477,8 @@ function onCameraMessage(msg, reply) {
     // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
     const st = game ? play(game) : null;
     const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
-    if (reviewer.count >= 3 || !visitOpen) reviewer.open();
+    // Von Hand eingetragen: gleich markieren, man steht ja gerade am iPad.
+    if (msg.manual || reviewer.count >= 3 || !visitOpen) reviewer.open();
     render();
     return;
   }
