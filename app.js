@@ -568,7 +568,7 @@ function onCameraMessage(msg, reply) {
   const dart = { seg: Number(msg.seg), mult: Number(msg.mult) };
   if (!isValidDart(dart)) return;
   // Knapp am Draht: Kamera schickt zwei mögliche Felder, das iPad fragt nach.
-  const alt = Array.isArray(msg.alt) && msg.alt.length >= 1 && msg.alt.length <= 2
+  const alt = Array.isArray(msg.alt) && msg.alt.length >= 1 && msg.alt.length <= 3
     ? msg.alt.map((d) => ({ seg: Number(d.seg), mult: Number(d.mult) }))
     : null;
   const ok = alt && alt.every(isValidDart) && new Set(alt.map(dartLabel)).size === alt.length;

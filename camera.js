@@ -20,6 +20,7 @@ import { autoCalibrate } from './autocalib-run.js';
 import { zoomFactorFor } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
 import { loadTipNet, findTipNet } from './tipnet.js';
+import { pickChoices } from './ask.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -799,13 +800,12 @@ async function handleEventNow(ev) {
   // Nachfragen: knapp am Draht, oder das Netz hat keine Spitze gefunden (dann
   // ist der Bildvergleich oft ein ganzes Feld daneben). Daneben (–) ohne Netz
   // wird nicht nachgefragt: das ist meist ein echter Fehlwurf.
-  const pick = (list) => list.slice(0, 2).map(({ seg, mult }) => ({ seg, mult }));
   let alt = null;
   let why = '';
   // Netz nur knapp sicher: wie ohne Netz behandeln und nachfragen.
   const weak = method === 'bild' || netScore < NET_WEAK;
-  if (weak && s.net === 'bereit') { if (sc.seg !== 0) { alt = pick(opts); why = 'unsicher'; } }
-  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE) { alt = pick(opts); why = 'draht'; }
+  if (weak && s.net === 'bereit') { if (sc.seg !== 0) { why = 'unsicher'; alt = pickChoices(opts, why); } }
+  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE) { why = 'draht'; alt = pickChoices(opts, why); }
   const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b, method };
   if (alt) hit.label += '?';
   console.debug('[Kamera] Spitze per', method, hit.label, JSON.stringify({

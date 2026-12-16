@@ -18,7 +18,7 @@ export class AskQueue {
   get waiting() { return this.items.length > 0 && !!this.items[0].alt; }
   get current() { return this.waiting ? this.items[0] : null; }
 
-  /** item: { msg, dart: {seg,mult}, alt: 1–2 Felder | null, why: 'draht' | 'unsicher' } */
+  /** item: { msg, dart: {seg,mult}, alt: 1–3 Felder | null, why: 'draht' | 'unsicher' } */
   push(item) {
     this.items.push(item);
     if (this.items.length === 1) this.run();
@@ -40,6 +40,18 @@ export class AskQueue {
     while (this.items.length && !this.items[0].alt) this.apply(this.items.shift(), null);
     if (this.items.length) this.show(this.items[0]);
   }
+}
+
+/**
+ * Tasten für die Nachfrage aus scoreOptions (wahrscheinlichstes Feld zuerst).
+ * Zwei Felder, ein drittes, wenn es genug der Umgebung ausmacht: oben am Board
+ * liegt die Spitze oft im Umkreis von drei Feldern (z. B. 5, 20, 1).
+ * Bei „unsicher“ (Netz ohne sichere Spitze) immer bis zu drei.
+ */
+export const THIRD_MIN_SHARE = 0.05;
+export function pickChoices(opts, why) {
+  const list = (opts || []).slice(0, 3).filter((o, i) => i < 2 || why === 'unsicher' || o.share >= THIRD_MIN_SHARE);
+  return list.map(({ seg, mult }) => ({ seg, mult }));
 }
 
 /** Overlay mit großen Tasten; hängt am body, überlebt render(). */
