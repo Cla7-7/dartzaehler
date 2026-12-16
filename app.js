@@ -192,12 +192,35 @@ function startGame(players) {
   render();
 }
 
+/** Zählende Kamera, falls sie gerade verbunden ist und Bilder liefert. */
+function scoringCamera() {
+  const cam = ui.scoringCam && ui.cams.get(ui.scoringCam);
+  if (!cameraLink || !cam || cam.mode !== 'run' || Date.now() - cam.seen > CAM_STALE_MS) return null;
+  return ui.scoringCam;
+}
+
+/**
+ * Von Hand eingetragen oder korrigiert, obwohl die Kamera läuft: Kamera schickt
+ * ein Bild vom ganzen Board, das als Trainingsbeispiel gespeichert wird.
+ * ref = ID des Kamera-Darts, der korrigiert wurde.
+ */
+function requestCapture(dart, reason, ref) {
+  const cam = scoringCamera();
+  if (!cam || (reason === 'übersehen' && dart.seg === 0)) return;
+  cameraLink.send({
+    type: 'capture', to: cam === 'alt' ? undefined : cam,
+    id: `hand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ref: ref || undefined, reason, label: dartLabel(dart),
+  });
+}
+
 function enterDart(seg, forcedMult) {
   let mult = forcedMult ?? (seg === 0 ? 1 : ui.mod);
   if (ui.askManual) {
     // Wert für den nachgefragten Kamera-Dart (statt eines neuen Darts).
     if (!isValidDart({ seg, mult })) return;
     ui.askManual = false;
+    requestCapture({ seg, mult }, 'korrigiert', askQueue.current?.msg.id);
     ui.mod = 1;
     askQueue.answer({ seg, mult });
     return;
@@ -208,6 +231,9 @@ function enterDart(seg, forcedMult) {
   if (isCT(game) && seg !== 0 && !isTarget(seg)) return;
 
   if (ui.editIndex !== null) {
+    const camId = [...cameraDarts].find(([, i]) => i === ui.editIndex)?.[0];
+    const old = game.darts[ui.editIndex];
+    if (camId && (old.seg !== dart.seg || old.mult !== dart.mult)) requestCapture(dart, 'korrigiert', camId);
     game.darts[ui.editIndex] = dart;
     ui.newDart = ui.editIndex;
     ui.editIndex = null;
@@ -222,6 +248,7 @@ function enterDart(seg, forcedMult) {
 
   const before = play(game);
   if (before.finished) return;
+  if (dartSource !== 'kamera') requestCapture(dart, 'übersehen');
   game.darts.push(dart);
   ui.newDart = game.darts.length - 1;
   ui.mod = 1;
@@ -295,7 +322,8 @@ const askQueue = new AskQueue({
 const cameraDarts = new Map();
 
 const reviewer = new Reviewer((sample, tip) => {
-  if (sample) saveTrainingSample(sample, tip);
+  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel.
+  if (sample && !(sample.manual && !tip)) saveTrainingSample(sample, tip);
   render();
 });
 
@@ -333,12 +361,14 @@ async function saveTrainingSample(sample, tip) {
       calib: sample.calib,
       view: sample.view || 'crop',
       cam: sample.cam || null,
-      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null } : null,
+      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
+      manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
+      cameraLabel: sample.cameraLabel || null,
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
   // Spiel korrigieren: falscher Wert oder gar kein Dart.
-  const idx = cameraDarts.get(sample.id);
+  const idx = sample.manual ? null : cameraDarts.get(sample.id); // von Hand eingetragen: Wert steht schon
   if (game && idx != null && idx < game.darts.length) {
     let fixed = tip ? dart : null;
     if (fixed && isCT(game) && fixed.seg !== 0 && !isTarget(fixed.seg)) fixed = { seg: 0, mult: 1 };
