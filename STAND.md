@@ -17,6 +17,8 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Knappe Darts nachfragen statt raten: liegt die Spitze am Draht oder findet das Netz keine Spitze, zeigt das iPad die möglichen Felder als Tasten. Ziel: nie falsch zählen, lieber kurz fragen.
 - Kalibrierung automatisch mit den Netzen von dartscribe (`models/`, AGPL-3.0, nur ONNX), 4-Punkt-Kalibrierung bleibt als Rückfall: an Fabians Fotos und Videos 79–81 von 81 Punkten, ca. 1,3 mm Restfehler.
 
+- Fremde Caller-Stimmen (z. B. Russ Bray) nur als eigenes Soundpaket, das Fabian selbst lädt und das lokal bleibt: keine fremden Server zur Laufzeit, keine Weitergabe ungeklärter Aufnahmen über das öffentliche Repo.
+
 ## Offene To-dos (Nutzer)
 1. Weitere Trainingsdaten mit Version 13 sammeln (erst dann lässt sich die Erkennung an echten Würfen nachrechnen).
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
