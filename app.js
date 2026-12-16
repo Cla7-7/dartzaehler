@@ -16,11 +16,28 @@ import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
 import { calibrate, applyH, scoreAt } from './vision.js';
+import { Announcer, dartSpeech, visitSpeech, shouldSpeak, speechMode, nextSpeechMode, SPEECH_LABEL } from './speech.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
 
 const settings = store.loadSettings();
+
+// Sprachansage: "alle" | "kamera" | "aus" (Taste oben im Spiel).
+const announcer = new Announcer();
+let speech = speechMode(settings);
+let dartSource = 'tipp'; // Herkunft des gerade eingetragenen Darts
+
+function speak(text, source) {
+  if (shouldSpeak(speech, source)) announcer.say(text);
+}
+
+function setSpeech(mode) {
+  speech = mode;
+  store.saveSettings({ ...store.loadSettings(), speech });
+  if (mode === 'aus') announcer.stop();
+  else announcer.say(mode === 'kamera' ? 'Ansage nur für Kamera-Darts' : 'Ansage an');
+}
 
 const ui = {
   screen: 'setup', // setup | game | players
@@ -139,6 +156,7 @@ function startGame(players) {
   ui.dialog = null;
   ui.screen = 'game';
   store.saveSettings({
+    ...store.loadSettings(),
     mode: ui.setup.mode,
     startScore: ui.setup.startScore,
     doubleOut: ui.setup.doubleOut,
@@ -171,6 +189,7 @@ function enterDart(seg, forcedMult) {
     ui.mod = 1;
     const after = play(game);
     if (after.finished) game.darts = game.darts.slice(0, after.usedDarts);
+    speak(`Geändert: ${dartSpeech(dart)}`, dartSource);
     persistGame();
     render();
     return;
@@ -185,6 +204,8 @@ function enterDart(seg, forcedMult) {
   persistGame();
 
   const info = visitEndInfo(before, after);
+  const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
+  speak(end ? `${dartSpeech(dart)}. ${end}` : dartSpeech(dart), dartSource);
   if (after.finished) hideToast();
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
@@ -426,7 +447,8 @@ function applyCameraDart(item, chosen) {
   ui.editIndex = null;
   ui.dialog = ui.dialog === 'camera' ? null : ui.dialog;
   const before = game.darts.length;
-  enterDart(seg, mult);
+  dartSource = 'kamera';
+  try { enterDart(seg, mult); } finally { dartSource = 'tipp'; }
   if (game.darts.length > before) cameraDarts.set(msg.id, game.darts.length - 1);
   answer(chosen ? 'nachgefragt' : '');
 }
@@ -652,6 +674,7 @@ function renderGame() {
       <h1>${ct ? 'Cut Throat · wenigste Punkte gewinnen' : `${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}`}</h1>
       <span class="spacer"></span>
       ${reviewer.count && !reviewer.isOpen ? `<button class="btn small primary" data-action="open-review">Spitzen markieren (${reviewer.count})</button>` : ''}
+      ${announcer.available ? `<button class="btn small" data-action="speech" aria-label="Sprachansage umschalten">Ansage: ${SPEECH_LABEL[speech]}</button>` : ''}
       <button class="btn small" data-action="open-camera">Kamera${cameraBadge()}</button>
       <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
       <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
@@ -929,6 +952,7 @@ function renderPlayers() {
 // ---------- Ereignisse ----------
 
 app.addEventListener('click', (e) => {
+  announcer.unlock();
   const el = e.target.closest('[data-action]');
   if (!el || el.disabled) return;
   const a = el.dataset.action;
@@ -969,6 +993,7 @@ app.addEventListener('click', (e) => {
     case 'edit-dart': ui.editIndex = i; ui.mod = 1; ui.dialog = null; break;
     case 'cancel-edit': ui.editIndex = null; break;
     case 'cancel-ask': ui.askManual = false; askQueue.run(); break;
+    case 'speech': setSpeech(nextSpeechMode(speech)); break;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
     case 'open-camera':
