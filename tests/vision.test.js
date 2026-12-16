@@ -171,3 +171,24 @@ test('Schatten werden nicht als Änderung gezählt (Farbbild)', () => {
   assert.equal(filtered.mask[1], 1);
   assert.equal(filtered.count, 1);
 });
+
+test('Kurzer Fleck: ohne Option verworfen, mit acceptCompact als kurzer Dart gemeldet', () => {
+  const w = 80, h = 80;
+  const roi = { mask: new Uint8Array(w * h).fill(1), count: w * h };
+  const run = (opts) => {
+    const det = new DartDetector(w, h, roi, { stableMs: 100, ...opts });
+    const empty = new Float32Array(w * h).fill(100);
+    const blob = Float32Array.from(empty);
+    for (let y = 30; y < 38; y++) for (let x = 30; x < 38; x++) blob[y * w + x] = 20; // rund, 8x8
+    let t = 0, ev = null;
+    for (let i = 0; i < 3; i++) { det.process(empty, t); t += 50; }
+    for (let i = 0; i < 8 && !ev; i++) { ev = det.process(blob, t); t += 50; }
+    return ev;
+  };
+  assert.equal(run({}).reason, 'kein länglicher Fleck');
+  const ev = run({ acceptCompact: true });
+  assert.equal(ev.type, 'dart');
+  assert.ok(ev.info.compact);
+  assert.equal(ev.info.dir, null); // ohne Richtungsmodell keine Richtung
+  assert.ok(Math.abs(ev.tip.x - 34) < 1 && Math.abs(ev.tip.y - 34) < 1);
+});

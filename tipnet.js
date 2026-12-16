@@ -36,13 +36,18 @@ export function tipWindow(vw, vh, cx, cy) {
  * Ausgabe (1 x 5 x N: cx, cy, w, h, score) auswerten: beste Spitze nahe (px, py)
  * in Netz-Pixeln. Ergebnis { x, y, score } oder null.
  */
-export function pickTip(data, n, px, py, radius, minScore = 0.2) {
+export function pickTip(data, n, px, py, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null) {
   let best = null;
   for (let i = 0; i < n; i++) {
     const score = data[4 * n + i];
     if (score < minScore || (best && score <= best.score)) continue;
     const x = data[i], y = data[n + i];
-    if (Math.hypot(x - px, y - py) > radius) continue;
+    const dist = Math.hypot(x - px, y - py);
+    if (dist > radius) continue;
+    // cone { x, y, minCos, near }: Spitze muss in dieser Richtung liegen (außer ganz nah).
+    if (cone && dist > cone.near && ((x - px) * cone.x + (y - py) * cone.y) / dist < cone.minCos) continue;
+    // Spitzen von Darts, die schon stecken, nicht noch einmal nehmen.
+    if (exclude.some((e) => Math.hypot(x - e.x, y - e.y) < excludeRadius)) continue;
     best = { x, y, score };
   }
   return best;
@@ -50,10 +55,12 @@ export function pickTip(data, n, px, py, radius, minScore = 0.2) {
 
 /**
  * Spitze im aktuellen Videobild suchen, nahe der Stelle (cx, cy) in Videopixeln,
- * die der Bildvergleich geliefert hat. radius in Videopixeln.
+ * die der Bildvergleich geliefert hat. radius in Videopixeln, minScore = Mindest-Sicherheit,
+ * exclude = Spitzen schon steckender Darts (Videopixel), excludeRadius = Abstand dazu,
+ * cone = { x, y, minCos, near (Videopixel) }: Richtung, in der die Spitze liegen muss.
  * Ergebnis { x, y, score } in Videopixeln oder null.
  */
-export async function findTipNet(video, cx, cy, radius) {
+export async function findTipNet(video, cx, cy, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null) {
   const { ort, session } = await loadTipNet();
   const vw = video.videoWidth, vh = video.videoHeight;
   const win = tipWindow(vw, vh, cx, cy);
@@ -79,7 +86,8 @@ export async function findTipNet(video, cx, cy, radius) {
   const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, NET_SIZE, NET_SIZE]) });
   const t = out[session.outputNames[0]];
   const n = t.dims[2];
-  const best = pickTip(t.data, n, NET_SIZE / 2, NET_SIZE / 2, radius * k);
+  const skip = exclude.map((e) => ({ x: (e.x - win.x) * k, y: (e.y - win.y) * k }));
+  const best = pickTip(t.data, n, NET_SIZE / 2, NET_SIZE / 2, radius * k, minScore, skip, excludeRadius * k, cone && { ...cone, near: cone.near * k });
   if (!best) return null;
   return { x: win.x + best.x / k, y: win.y + best.y / k, score: best.score };
 }

@@ -27,3 +27,30 @@ test('pickTip nimmt die sicherste Spitze im Umkreis', () => {
   assert.ok(Math.abs(t.score - 0.7) < 1e-6);
   assert.equal(pickTip(data, n, 0, 0, 10), null);
 });
+
+test('pickTip lässt Spitzen schon steckender Darts aus', () => {
+  const n = 2;
+  const cols = [
+    [320, 320, 16, 16, 0.9], // alter Dart
+    [340, 330, 16, 16, 0.6], // neuer Dart daneben
+  ];
+  const data = new Float32Array(5 * n);
+  cols.forEach((c, i) => c.forEach((v, r) => { data[r * n + i] = v; }));
+  assert.equal(pickTip(data, n, 320, 320, 60).x, 320);
+  const t = pickTip(data, n, 320, 320, 60, 0.2, [{ x: 322, y: 319 }], 10);
+  assert.equal(t.x, 340);
+  assert.equal(pickTip(data, n, 320, 320, 60, 0.7, [{ x: 322, y: 319 }], 10), null);
+});
+
+test('pickTip mit Richtung: nur Spitzen in Dart-Richtung', () => {
+  const n = 2;
+  const cols = [
+    [320, 200, 16, 16, 0.9], // oberhalb, falsche Richtung
+    [320, 450, 16, 16, 0.5], // unterhalb = erwartete Richtung
+  ];
+  const data = new Float32Array(5 * n);
+  cols.forEach((c, i) => c.forEach((v, r) => { data[r * n + i] = v; }));
+  assert.equal(pickTip(data, n, 320, 320, 200).y, 200);
+  const t = pickTip(data, n, 320, 320, 200, 0.2, [], 0, { x: 0, y: 1, minCos: 0.95, near: 10 });
+  assert.equal(t.y, 450);
+});
