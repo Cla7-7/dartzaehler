@@ -1,19 +1,22 @@
 """Erkennung an exportierten Trainingsdaten nachrechnen.
 
-Aufruf: python3 tools/replay.py <entpackter-export-ordner> ['{"threshold": 24, ...}']
+Aufruf: python3 tools/replay.py <entpackter-export-ordner> ['{"threshold": 24, ...}'] [--since=ZEIT]
+--since=ZEIT rechnet nur Würfe nach ZEIT (ms, siehe „Ausgewertete Exporte“ in STAND.md).
 Braucht Pillow und Node. Für jeden Wurf mit Vorher/Nachher-Bild wird die
 Erkennung (vision.js) neu ausgeführt und mit der markierten Spitze verglichen.
 """
 import json, os, subprocess, sys, tempfile
 from PIL import Image
 
-folder = sys.argv[1]
-opts = sys.argv[2] if len(sys.argv) > 2 else '{}'
+args = [a for a in sys.argv[1:] if not a.startswith('--since=')]
+since = max([int(a[8:]) for a in sys.argv[1:] if a.startswith('--since=')] or [0])
+folder = args[0]
+opts = args[1] if len(args) > 1 else '{}'
 labels = json.load(open(os.path.join(folder, 'labels.json')))
 jobs = []
 tmp = tempfile.mkdtemp()
 for i, s in enumerate(labels['samples']):
-    if not s.get('replay') or not s.get('before'):
+    if not s.get('replay') or not s.get('before') or s.get('time', 0) <= since:
         continue
     raw = []
     for key in ('before', 'after'):

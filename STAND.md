@@ -34,7 +34,18 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - Automatische Kalibrierung (Version 15) in Safari auf dem iPhone: Ladezeit beim ersten Mal (ca. 32 MB), Rechenzeit, Ergebnis.
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
+## Ausgewertete Exporte
+Neue Exporte nur ab dem letzten Stand auswerten (spart Rechenzeit und Tokens):
+`python3 tools/summary.py <ordner> --since=ZEIT`, bei Bedarf `python3 tools/replay.py <ordner> --since=ZEIT`.
+Bilder nur für wenige Fehlerfälle ansehen.
+
+| Export | Würfe bis (`--since`) | Ergebnis |
+|---|---|---|
+| 2026-12-15-17-59 | 1797357546929 | 23 Würfe, Kamera 13/21 |
+| 2026-12-16-13-15 (enthält 12-34) | 1797426748270 | Training 21/22 Feld richtig; Spiel: 8 übersehen, 5 korrigiert; Probleme oben (20, 5, 1, 12) und Dreier-Gruppen (14); Bildvergleich allein 15/35 |
+
 ## Letzte Änderungen
+- 16.12. Auswertung sparsam: `tools/summary.py` fasst einen Export kurz zusammen, `--since` (auch in `replay.py`) nimmt nur neue Würfe; Liste „Ausgewertete Exporte“ oben.
 - 16.12. Markieren: Board-Bild zeigt den ganzen Erkennungsausschnitt (war oben abgeschnitten), Zoom mit zwei Fingern. Spielende: offene Spitzen werden zum Markieren geöffnet, dann Export nur der neuen Bilder; „Nochmal spielen“/„Neues Spiel“ erst nach Export oder „Überspringen“ (Version 25).
 - 16.12. Version sichtbar: Zähler, Kamera-Seite und Startseite zeigen unten rechts klein „Version N“ (aus dem geladenen `?v=N`, `version.js`). Neue Startseite `start.html`: „Dieses Gerät ist die Kamera“ oder „Dieses Gerät zeigt die Zahlen“; Test prüft, dass alle `?v=` zu `sw.js` passen (Version 24).
 - 16.12. Übersehene und korrigierte Darts werden Trainingsdaten: trägt man bei laufender Kamera einen Dart von Hand ein oder ändert einen Kamera-Dart, schickt das Handy ein Bild vom ganzen Board (plus Vorher/Nachher), die Spitze wird am iPad markiert. Im Export `manual: übersehen|korrigiert`, `cameraLabel`, `replay.known` (schon erkannte Darts). Am Spielende Hinweis „N neue Trainingsbilder, noch nicht exportiert“ mit Export-Taste (Version 23).
