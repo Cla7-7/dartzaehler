@@ -32,6 +32,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Auto-Zoom misst nach jedem Schritt nach und geht zurück, wenn das Board angeschnitten ist (bei Fabian 5,0x mit abgeschnittener rechter Seite); Rand jetzt 220 mm um die Mitte (Version 22).
 - 16.12. Auto-Zoom: nach dem Finden des Boards zoomt die Kamera heran (falls Safari Zoom erlaubt) und kalibriert neu. Lagekontrolle: wird das Handy bewegt, pausiert das Zählen und die Kamera kalibriert sich selbst neu; beim Start wird immer neu kalibriert (Version 21).
 - 16.12. Ansage nach Fabians Test: Summe als „Gesamt 140“ mit kurzer Pause; Fenster „Ansage“ mit Stimmenwahl (Premium/Erweitert zuerst), Tempo und Probe (Version 20).
 - 16.12. Sprachansage: iPad sagt jeden Dart an („Tripel 20“), am Ende der Aufnahme die Summe, „Überworfen“ und den Sieger. Taste „Ansage“ oben im Spiel schaltet Alle / Nur Kamera / Aus (`speech.js`, Version 19).

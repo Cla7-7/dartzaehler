@@ -390,7 +390,7 @@ export function calibPointsFrom(toBoard) {
  * schneidet um die Bildmitte zu. Ergebnis: Faktor >= 1 (1 = nicht zoomen).
  * toImage: Board (mm) -> Bild (px), w/h: Bildgröße.
  */
-export function zoomFactorFor(toImage, w, h, { radius = 205, margin = 0.05 } = {}) {
+export function zoomFactorFor(toImage, w, h, { radius = 220, margin = 0.05, raw = false } = {}) {
   const cx = w / 2, cy = h / 2;
   let need = 0;
   for (let a = 0; a < 72; a++) {
@@ -398,5 +398,7 @@ export function zoomFactorFor(toImage, w, h, { radius = 205, margin = 0.05 } = {
     const p = applyH(toImage, radius * Math.sin(t), radius * Math.cos(t));
     need = Math.max(need, Math.abs(p.x - cx) / (cx * (1 - margin)), Math.abs(p.y - cy) / (cy * (1 - margin)));
   }
-  return need > 0 ? Math.max(1, 1 / need) : 1;
+  if (!(need > 0)) return 1;
+  // raw: auch Werte < 1 (Board ragt schon über den Rand, herauszoomen nötig)
+  return raw ? 1 / need : Math.max(1, 1 / need);
 }
