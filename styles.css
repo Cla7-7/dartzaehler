@@ -378,3 +378,20 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
   padding: 12px 16px; font-size: 17px;
 }
 .train-note .btn { white-space: nowrap; }
+
+/* Eigene Ansage aufnehmen */
+.rec-overlay { z-index: 60; }
+.rec-name { display: flex; align-items: center; gap: 10px; font-weight: 600; }
+.rec-name input { flex: 1; font-size: 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+.rec-card { border: 1px solid var(--border); border-radius: 14px; padding: 18px; display: flex; flex-direction: column; gap: 12px; align-items: center; text-align: center; }
+.rec-say { font-size: 30px; }
+.rec-say b { font-size: 40px; }
+.rec-card .row { justify-content: center; flex-wrap: wrap; }
+.rec-big { min-width: 220px; font-size: 20px; }
+.rec-dot { display: inline-block; width: 12px; height: 12px; border-radius: 50%; background: var(--accent); animation: rec-blink 1s infinite; vertical-align: middle; }
+@keyframes rec-blink { 50% { opacity: 0.2; } }
+.rec-chips { display: flex; flex-wrap: wrap; gap: 6px; max-height: 22vh; overflow-y: auto; }
+.rec-chip { min-width: 52px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); font: inherit; font-weight: 600; }
+.rec-chip.done { background: #e7f5ea; border-color: #9fd3ab; }
+.rec-chip.cur { outline: 3px solid var(--accent); }
+.pw-input { flex: 1; font-size: 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }

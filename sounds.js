@@ -15,7 +15,7 @@ const MIME = {
   ogg: 'audio/ogg', oga: 'audio/ogg', opus: 'audio/ogg', webm: 'audio/webm', caf: 'audio/x-caf',
   aif: 'audio/aiff', aiff: 'audio/aiff',
 };
-const ALIAS = { game_shot: 'gameshot', game_on: 'gameon', bust: 'busted', miss: 'outside', bullseye: 'bull', d25: 'bull', s25: '25' };
+const ALIAS = { game_shot: 'gameshot', game_on: 'gameon', bust: 'busted', miss: 'outside', bullseye: 'bull', d25: 'bull', s25: '25', treble: 'triple' };
 
 export function isAudioFile(name) {
   const base = String(name).split('/').pop();
@@ -38,17 +38,20 @@ export function isCallerKey(k) {
   if (/^\d{1,3}$/.test(k)) return Number(k) <= 180 && String(Number(k)) === k;
   const m = /^([sdt])(\d{1,2})$/.exec(k);
   if (m) return Number(m[2]) >= 1 && Number(m[2]) <= 20;
-  return ['bull', 'outside', 'busted', 'gameshot', 'gameon', 'double', 'triple'].includes(k)
+  return ['bull', 'outside', 'busted', 'gameshot', 'gameon', 'double', 'triple', 'gesamt'].includes(k)
     || /^gameshot_.+/.test(k);
 }
 
 /** Möglichkeiten (Liste von Clip-Folgen), einen Dart mit Sounds anzusagen. */
 export function dartClips(d) {
-  if (!d || d.seg === 0) return [['outside']];
+  // Letzte Möglichkeit: die Punkte des Darts ("60" für Triple 20), so wie ein
+  // Caller-Paket, das nur Summen enthält, sie ansagen würde.
+  if (!d || d.seg === 0) return [['outside'], ['0']];
   if (d.seg === BULL) return d.mult === 2 ? [['bull'], ['50']] : [['25']];
   const n = String(d.seg);
-  if (d.mult === 3) return [[`t${n}`], ['triple', n]];
-  if (d.mult === 2) return [[`d${n}`], ['double', n]];
+  const pts = String(d.seg * d.mult);
+  if (d.mult === 3) return [[`t${n}`], ['triple', n], [pts]];
+  if (d.mult === 2) return [[`d${n}`], ['double', n], [pts]];
   return [[`s${n}`], [n]];
 }
 
@@ -56,9 +59,21 @@ export function dartClips(d) {
 export function visitClips(info, { ct = false, finished = false, winnerName = '' } = {}) {
   if (finished) return [[soundKey(`gameshot_${winnerName}`)], ['gameshot']];
   if (!info) return [];
-  if (info.bust) return [['busted']];
+  if (info.bust) return [['busted'], ['0']]; // Caller sagen bei Bust "No score"
   if (ct) return [];
-  return [[String(info.total)]];
+  return totalClips(info.total);
+}
+
+/**
+ * Summe einer Aufnahme: ganze Datei ("140"), sonst aus "100" + Rest
+ * zusammengesetzt ("100" + "40" = "one hundred … forty" bzw. "hundert vierzig").
+ * "gesamt" davor, wenn das Paket es hat (eigene deutsche Aufnahmen).
+ */
+export function totalClips(total) {
+  const n = String(total);
+  const alts = [[n]];
+  if (total > 100 && total <= 180) alts.push(['100', String(total - 100)]);
+  return [...alts.map((a) => ['gesamt', ...a]), ...alts];
 }
 
 /** Erste Clip-Folge, deren Sounds alle vorhanden sind (oder null). */
@@ -198,6 +213,39 @@ export async function clearPack() {
   db.close();
 }
 
+/** Eine Aufnahme ins gespeicherte Paket schreiben (blob = null löscht sie). */
+export async function saveClip(key, blob, name) {
+  const v = blob ? { type: blob.type, data: await blob.arrayBuffer() } : null;
+  const db = await openDb();
+  const tx = db.transaction(['clips', 'meta'], 'readwrite');
+  if (v) tx.objectStore('clips').put(v, key); else tx.objectStore('clips').delete(key);
+  const count = await req(tx.objectStore('clips').count());
+  tx.objectStore('meta').put({ name, count, savedAt: Date.now() }, 'pack');
+  await done(tx);
+  db.close();
+}
+
+/** Paketnamen ändern (leeres Paket wird dabei angelegt). */
+export async function renamePack(name) {
+  const db = await openDb();
+  const tx = db.transaction(['clips', 'meta'], 'readwrite');
+  const count = await req(tx.objectStore('clips').count());
+  tx.objectStore('meta').put({ name, count, savedAt: Date.now() }, 'pack');
+  await done(tx);
+  db.close();
+}
+
+/** Dateiendung zu einem MIME-Typ (für den ZIP-Export). */
+export function extOf(type) {
+  const t = String(type || '').toLowerCase();
+  if (t.includes('wav')) return 'wav';
+  if (t.includes('mpeg') || t.includes('mp3')) return 'mp3';
+  if (t.includes('mp4') || t.includes('m4a') || t.includes('aac')) return 'm4a';
+  if (t.includes('ogg')) return 'ogg';
+  if (t.includes('webm')) return 'webm';
+  return 'mp3';
+}
+
 function req(r) {
   return new Promise((resolve, reject) => { r.onsuccess = () => resolve(r.result); r.onerror = () => reject(r.error); });
 }
@@ -290,5 +338,101 @@ export class Caller {
       setTimeout(resolve, buf.duration * 1000 + 500); // falls onended ausbleibt
     });
     this.current = null;
+  }
+}
+
+// ---------- Eigene Aufnahmen ----------
+
+
+/**
+ * Was man für ein eigenes Paket einspricht. Grundpaket: Zahlen 1–20 und ein
+ * paar Wörter, Double/Triple werden zusammengesetzt ("Triple" + "20").
+ * Summen bis 20 kommen aus den Zahlen ("Gesamt" + "15"), 101–180 aus
+ * "100" + Rest ("hundert" + "vierzig"). Summen 21–100 sind freiwillig; fehlt
+ * eine, spricht die Computerstimme.
+ */
+export const RECORD_ITEMS = [
+  ...Array.from({ length: 20 }, (_, i) => ({ key: String(i + 1), say: String(i + 1), group: 'grund' })),
+  { key: '25', say: '25 (Single Bull)', group: 'grund' },
+  { key: 'bull', say: 'Bull', group: 'grund' },
+  { key: 'double', say: 'Double', group: 'grund' },
+  { key: 'triple', say: 'Triple', group: 'grund' },
+  { key: 'outside', say: 'Daneben', group: 'grund' },
+  { key: 'gesamt', say: 'Gesamt', group: 'grund' },
+  { key: 'busted', say: 'Überworfen', group: 'grund' },
+  { key: 'gameshot', say: 'Spiel gewonnen', group: 'grund' },
+  { key: 'gameon', say: 'Game on', group: 'grund' },
+  { key: '0', say: '0 (keine Punkte)', group: 'summe' },
+  ...Array.from({ length: 80 }, (_, i) => i + 21).filter((n) => n !== 25)
+    .map((n) => ({ key: String(n), say: n === 100 ? '100 (hundert)' : String(n), group: 'summe' })),
+];
+
+/** Stille am Anfang und Ende abschneiden (mit etwas Rand). */
+export function trimSilence(samples, sampleRate, threshold = 0.02, padMs = 60) {
+  let peak = 0;
+  for (let i = 0; i < samples.length; i++) peak = Math.max(peak, Math.abs(samples[i]));
+  const thr = Math.max(threshold * peak, 0.002);
+  let a = 0, b = samples.length - 1;
+  while (a < b && Math.abs(samples[a]) < thr) a++;
+  while (b > a && Math.abs(samples[b]) < thr) b--;
+  if (b <= a) return samples.subarray(0, 0);
+  const pad = Math.round((padMs / 1000) * sampleRate);
+  return samples.subarray(Math.max(0, a - pad), Math.min(samples.length, b + pad + 1));
+}
+
+/** Mono-Samples (-1..1) als 16-Bit-WAV. */
+export function encodeWav(samples, sampleRate) {
+  const buf = new ArrayBuffer(44 + samples.length * 2);
+  const dv = new DataView(buf);
+  const str = (o, t) => { for (let i = 0; i < t.length; i++) dv.setUint8(o + i, t.charCodeAt(i)); };
+  str(0, 'RIFF'); dv.setUint32(4, 36 + samples.length * 2, true); str(8, 'WAVE');
+  str(12, 'fmt '); dv.setUint32(16, 16, true); dv.setUint16(20, 1, true); dv.setUint16(22, 1, true);
+  dv.setUint32(24, sampleRate, true); dv.setUint32(28, sampleRate * 2, true); dv.setUint16(32, 2, true); dv.setUint16(34, 16, true);
+  str(36, 'data'); dv.setUint32(40, samples.length * 2, true);
+  for (let i = 0; i < samples.length; i++) {
+    const v = Math.max(-1, Math.min(1, samples[i]));
+    dv.setInt16(44 + i * 2, v < 0 ? v * 0x8000 : v * 0x7fff, true);
+  }
+  return new Uint8Array(buf);
+}
+
+// ---------- Geschütztes Paket (verschlüsselt im Repo) ----------
+// Format: "DZP1" | Runden (uint32) | Salz (16) | IV (12) | AES-256-GCM(ZIP).
+// Der Schlüssel entsteht per PBKDF2-SHA256 aus dem Passwort; das Passwort
+// selbst steht nirgends im Repo.
+
+export const PROTECTED_PACK = 'packs/caller-1.bin';
+const MAGIC = [0x44, 0x5a, 0x50, 0x31]; // DZP1
+
+async function deriveKey(password, salt, rounds) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+/** Bytes (z. B. ein ZIP) mit Passwort verschlüsseln. */
+export async function encryptBytes(data, password, rounds = 600000) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt, rounds);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data));
+  const out = new Uint8Array(4 + 4 + 16 + 12 + ct.length);
+  out.set(MAGIC, 0);
+  new DataView(out.buffer).setUint32(4, rounds, true);
+  out.set(salt, 8);
+  out.set(iv, 24);
+  out.set(ct, 36);
+  return out;
+}
+
+/** Gegenstück zu encryptBytes; falsches Passwort -> Fehler "Falsches Passwort." */
+export async function decryptBytes(bytes, password) {
+  const u8 = new Uint8Array(bytes);
+  if (u8.length < 36 || MAGIC.some((b, i) => u8[i] !== b)) throw new Error('Unbekanntes Dateiformat.');
+  const rounds = new DataView(u8.buffer, u8.byteOffset).getUint32(4, true);
+  const key = await deriveKey(password, u8.slice(8, 24), rounds);
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.slice(24, 36) }, key, u8.subarray(36)));
+  } catch {
+    throw new Error('Falsches Passwort.');
   }
 }

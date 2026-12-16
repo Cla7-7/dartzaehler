@@ -1,9 +1,9 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v29';
+const VERSION = 'dz-v30';
 const FILES = [
   './', './index.html', './start.html', './version.js', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
-  './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './drift.js', './tipnet.js', './ask.js', './speech.js', './sounds.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
+  './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './drift.js', './tipnet.js', './ask.js', './speech.js', './sounds.js', './recorder.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
 // Nicht vorab geladen: models/*.onnx und vendor/ort/ (zusammen ca. 32 MB). Die braucht nur
@@ -27,6 +27,8 @@ self.addEventListener('activate', (e) => {
 // Erst Netz (damit Updates ankommen), ohne Netz aus dem Cache.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
+  // Geschützte Pakete nicht zwischenspeichern: entschlüsselt liegen sie ohnehin in IndexedDB.
+  if (e.request.url.includes('/packs/')) return;
   if (isBig(e.request.url)) {
     // Große Dateien: erst Cache, sonst einmal laden und merken.
     e.respondWith(caches.open(BIG_VERSION).then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit
