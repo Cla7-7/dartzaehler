@@ -45,3 +45,16 @@ test('longLabel', () => {
   assert.equal(longLabel({ seg: 25, mult: 2 }), 'Bull (50)');
   assert.equal(longLabel({ seg: 0, mult: 1 }), 'Kein Treffer');
 });
+
+test('Markier-Zoom: Punkt unter den Fingern bleibt, Bild füllt das Feld', async () => {
+  const { pinchView, toImage } = await import('../review.js');
+  const v = pinchView({ z: 1, ox: 0, oy: 0 }, { x: 300, y: 300 }, { x: 300, y: 300 }, 3, 900);
+  assert.equal(v.z, 3);
+  const p = toImage(v, { x: 300, y: 300 });
+  assert.ok(Math.abs(p.x - 300) < 1e-9 && Math.abs(p.y - 300) < 1e-9);
+  // Herauszoomen unter 1 geht nicht, Verschieben über den Rand auch nicht
+  const w = pinchView(v, { x: 300, y: 300 }, { x: 2000, y: -500 }, 0.1, 900);
+  assert.deepEqual(w, { z: 1, ox: 0, oy: 0 });
+  const e = pinchView({ z: 2, ox: 0, oy: 0 }, { x: 0, y: 0 }, { x: 500, y: 500 }, 1, 900);
+  assert.deepEqual(e, { z: 2, ox: 0, oy: 0 });
+});

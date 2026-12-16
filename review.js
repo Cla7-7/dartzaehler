@@ -58,6 +58,7 @@ export class Reviewer {
           <button class="btn" data-rv="nodart">Kein Dart</button>
           <button class="btn ghost" data-rv="later">Später</button>
           <button class="btn" data-rv="board">Ganzes Board</button>
+          <button class="btn" data-rv="unzoom" hidden>Ganz zeigen</button>
           <span class="spacer"></span>
           <button class="btn primary" data-rv="ok">Passt</button>
         </div>
@@ -71,21 +72,64 @@ export class Reviewer {
       const a = b.dataset.rv;
       if (a === 'later') { this.queue.unshift(this.base || this.current); this.current = null; this.close(); return; }
       if (a === 'board') { this.toggleBoard(); return; }
+      if (a === 'unzoom') { this.resetView(); this.draw(); return; }
       this.finish(a === 'ok');
     });
     const point = (e) => {
       const r = this.canvas.getBoundingClientRect();
       return { x: ((e.clientX - r.left) / r.width) * this.canvas.width, y: ((e.clientY - r.top) / r.height) * this.canvas.height };
     };
+    // Ein Finger setzt die Spitze, zwei Finger zoomen und verschieben.
+    const pointers = new Map();
+    let pinch = null;
     this.canvas.addEventListener('pointerdown', (e) => {
       e.preventDefault();
-      this.drag = true;
       this.canvas.setPointerCapture(e.pointerId);
-      this.tip = point(e);
+      pointers.set(e.pointerId, point(e));
+      if (pointers.size === 1) {
+        this.tipBefore = { ...this.tip };
+        this.drag = true;
+        this.tip = toImage(this.view, point(e));
+      } else if (pointers.size === 2) {
+        // Zweiter Finger: doch kein Antippen, sondern Zoomen.
+        this.drag = false;
+        if (this.tipBefore) this.tip = this.tipBefore;
+        const [a, b] = [...pointers.values()];
+        pinch = { view: { ...this.view }, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
+      }
       this.draw();
     });
-    this.canvas.addEventListener('pointermove', (e) => { if (this.drag) { this.tip = point(e); this.draw(); } });
-    this.canvas.addEventListener('pointerup', () => { this.drag = false; });
+    this.canvas.addEventListener('pointermove', (e) => {
+      if (!pointers.has(e.pointerId)) return;
+      pointers.set(e.pointerId, point(e));
+      if (pinch && pointers.size === 2) {
+        const [a, b] = [...pointers.values()];
+        const mid = { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 };
+        this.view = pinchView(pinch.view, pinch.mid, mid, Math.hypot(a.x - b.x, a.y - b.y) / pinch.dist, this.canvas.width);
+        this.draw();
+      } else if (this.drag) {
+        this.tip = toImage(this.view, point(e));
+        this.draw();
+      }
+    });
+    const up = (e) => {
+      pointers.delete(e.pointerId);
+      this.drag = false;
+      if (pointers.size < 2) pinch = null;
+      this.updateZoomButton();
+    };
+    this.canvas.addEventListener('pointerup', up);
+    this.canvas.addEventListener('pointercancel', up);
+  }
+
+  updateZoomButton() {
+    const b = this.el?.querySelector('[data-rv="unzoom"]');
+    if (b) b.hidden = !(this.view && this.view.z > 1.01);
+  }
+
+  resetView() {
+    this.view = { z: 1, ox: 0, oy: 0 };
+    this.updateZoomButton();
   }
 
   /** Zwischen Ausschnitt und ganzem Board umschalten. */
@@ -94,6 +138,7 @@ export class Reviewer {
     if (!base?.boardView) return;
     this.current = this.current === base ? base.boardView : base;
     this.tip = { ...this.current.guess };
+    this.resetView();
     this.updateHead();
     const go = () => this.draw();
     if (this.current.img.complete) go(); else this.current.img.onload = go;
@@ -116,6 +161,7 @@ export class Reviewer {
       : onBoard
       ? 'Ganzes Board: Tippe auf die Spitze des Darts, der gerade geworfen wurde.'
       : 'Tippe genau auf die Stelle, an der die Spitze im Board steckt. Gestrichelt: Vorschlag der Kamera. Dart nicht zu sehen? „Ganzes Board“.';
+    this.el.querySelector('.rv-hint').textContent += ' Mit zwei Fingern heranzoomen.';
   }
 
   next() {
@@ -123,6 +169,7 @@ export class Reviewer {
     this.base = this.current;
     if (!this.current) { this.close(); return; }
     this.tip = { ...this.current.guess };
+    this.resetView();
     this.updateHead();
     const go = () => this.draw();
     if (this.current.img.complete) go(); else this.current.img.onload = go;
@@ -133,8 +180,13 @@ export class Reviewer {
     if (!s) return;
     c.width = s.size; c.height = s.size;
     const ctx = c.getContext('2d');
+    const v = this.view || { z: 1, ox: 0, oy: 0 };
+    ctx.fillStyle = '#000';
+    ctx.fillRect(0, 0, s.size, s.size);
+    ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
     ctx.drawImage(s.img, 0, 0, s.size, s.size);
-    const u = s.size / (s.view === 'board' ? 640 : 320);
+    // Markierungen bleiben beim Zoomen gleich groß auf dem Bildschirm.
+    const u = s.size / (s.view === 'board' ? 640 : 320) / v.z;
     ctx.lineWidth = 1.5 * u;
     ctx.strokeStyle = 'rgba(255,255,255,0.8)';
     ctx.setLineDash([4 * u, 4 * u]);
@@ -168,4 +220,21 @@ export class Reviewer {
     this.el = null;
     this.onDone(null, null); // nur zum Neuzeichnen
   }
+}
+
+/** Bildschirm- (Canvas-) Punkt in Bildpixel umrechnen. view: { z, ox, oy }. */
+export function toImage(view, p) {
+  const v = view || { z: 1, ox: 0, oy: 0 };
+  return { x: (p.x - v.ox) / v.z, y: (p.y - v.oy) / v.z };
+}
+
+/**
+ * Zoom mit zwei Fingern: Der Bildpunkt unter der Fingermitte beim Aufsetzen
+ * bleibt unter der aktuellen Fingermitte. Zoom 1–8, Bild füllt immer das Feld.
+ */
+export function pinchView(start, mid0, mid, factor, size) {
+  const z = Math.min(8, Math.max(1, start.z * factor));
+  const ix = (mid0.x - start.ox) / start.z, iy = (mid0.y - start.oy) / start.z;
+  const clamp = (o) => Math.min(0, Math.max(size - size * z, o));
+  return { z, ox: clamp(mid.x - ix * z), oy: clamp(mid.y - iy * z) };
 }

@@ -22,6 +22,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- Version 25: ganzes Board beim Markieren, Zoom mit zwei Fingern, Ablauf am Spielende (markieren, exportieren oder überspringen).
 - Startseite https://cla7-7.github.io/dartzaehler/start.html und Versionsanzeige (Version 24) auf iPad und iPhone.
 - Übersehene/korrigierte Darts als Trainingsbeispiel (Version 23) auf echten Geräten.
 - Sprachansage (Version 20) auf dem iPad: welche Stimme gefällt (Premium/Erweitert laden)? Kommt die Ansage bei Kamera-Darts auch ohne vorherigen Tipp (iOS braucht einmal einen Tipp nach dem Laden)?
@@ -34,6 +35,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 - „Ganzes Board“, Vorher/Nachher-Bilder und zwei Handys gleichzeitig (Version 14) auf echten Geräten.
 
 ## Letzte Änderungen
+- 16.12. Markieren: Board-Bild zeigt den ganzen Erkennungsausschnitt (war oben abgeschnitten), Zoom mit zwei Fingern. Spielende: offene Spitzen werden zum Markieren geöffnet, dann Export nur der neuen Bilder; „Nochmal spielen“/„Neues Spiel“ erst nach Export oder „Überspringen“ (Version 25).
 - 16.12. Version sichtbar: Zähler, Kamera-Seite und Startseite zeigen unten rechts klein „Version N“ (aus dem geladenen `?v=N`, `version.js`). Neue Startseite `start.html`: „Dieses Gerät ist die Kamera“ oder „Dieses Gerät zeigt die Zahlen“; Test prüft, dass alle `?v=` zu `sw.js` passen (Version 24).
 - 16.12. Übersehene und korrigierte Darts werden Trainingsdaten: trägt man bei laufender Kamera einen Dart von Hand ein oder ändert einen Kamera-Dart, schickt das Handy ein Bild vom ganzen Board (plus Vorher/Nachher), die Spitze wird am iPad markiert. Im Export `manual: übersehen|korrigiert`, `cameraLabel`, `replay.known` (schon erkannte Darts). Am Spielende Hinweis „N neue Trainingsbilder, noch nicht exportiert“ mit Export-Taste (Version 23).
 - 16.12. Auto-Zoom misst nach jedem Schritt nach und geht zurück, wenn das Board angeschnitten ist (bei Fabian 5,0x mit abgeschnittener rechter Seite); Rand jetzt 220 mm um die Mitte (Version 22).
