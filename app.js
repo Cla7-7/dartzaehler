@@ -258,7 +258,7 @@ async function saveTrainingSample(sample, tip) {
       calib: sample.calib,
       view: sample.view || 'crop',
       cam: sample.cam || null,
-      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip } : null,
+      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null } : null,
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
