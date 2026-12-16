@@ -309,6 +309,7 @@ const calibrator = new Calibrator({
   onSnap: (cam) => cameraLink?.send({ type: 'snap', to: cam || undefined }),
   onSend: (points, w, h, cam) => cameraLink?.send({ type: 'calib', points, w, h, to: cam || undefined }),
   onClose: () => render(),
+  onAuto: (cam) => { if (cameraLink?.send({ type: 'autocalib', to: cam || undefined })) showToast('Kamera sucht das Board …'); },
   camName: (cam) => (ui.cams.size > 1 && cam ? camName(cam) : ''),
 });
 
@@ -328,16 +329,24 @@ function onCameraMessage(msg, reply) {
   if (msg.type === 'status') {
     const cam = ui.cams.get(camId);
     const before = cam.mode ? { mode: cam.mode, video: cam.video } : null;
-    Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training });
+    const auto = !!msg.auto;
+    const wasAuto = !!cam.auto;
+    Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training, auto });
     // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
-    const waiting = msg.mode === 'calibrate' && msg.video;
-    if (waiting && !(before?.mode === 'calibrate' && before.video) && !calibrator.isOpen && !reviewer.isOpen) {
+    // Solange es sich selbst kalibriert, abwarten.
+    const waiting = msg.mode === 'calibrate' && msg.video && !auto;
+    if (waiting && !(before?.mode === 'calibrate' && before.video && !wasAuto) && !calibrator.isOpen && !reviewer.isOpen) {
       calibrator.open(msg.cam);
       reply({ type: 'snap', to: msg.cam });
     }
     // Am iPhone selbst fertig kalibriert: Fenster am iPad schließen.
     if (before?.mode === 'calibrate' && msg.mode === 'run' && calibrator.isOpen && calibrator.cam === msg.cam) calibrator.close();
     if (ui.dialog === 'camera') render();
+    return;
+  }
+  if (msg.type === 'autocalib') {
+    const name = ui.cams.size > 1 ? `${camName(camId)}: ` : '';
+    showToast(msg.ok ? `${name}Board automatisch kalibriert.` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
     return;
   }
   if (msg.type === 'frame') {
@@ -734,13 +743,14 @@ function renderCamera() {
       <ol class="cam-steps">
         <li>Auf dem iPhone in Safari öffnen: <a href="${esc(url)}" target="_blank"><strong>${esc(url)}</strong></a></li>
         <li>Oben den Code eingeben, auf „Verbinden“ und dann auf „Kamera starten“ tippen.</li>
-        <li>iPhone hinstellen, sodass das ganze Board im Bild ist. Kalibriert wird dann hier am iPad.</li>
+        <li>iPhone hinstellen, sodass das ganze Board im Bild ist. Die Kamera kalibriert sich dann selbst. Klappt das nicht, tippst du hier am iPad vier Punkte an.</li>
       </ol>
       ${cams.map(([id, x]) => `<div class="row cam-row">
         <strong>${cams.length > 1 ? esc(x.name) : 'Kamera'}</strong>
-        <span class="muted">${x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}</span>
+        <span class="muted">${x.auto ? 'sucht das Board …' : x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}</span>
         <span class="spacer"></span>
-        <button class="btn small ${x.calibrated ? '' : 'primary'}" data-action="cam-calib" data-cam="${esc(id)}">Am iPad kalibrieren</button>
+        <button class="btn small ${x.calibrated ? '' : 'primary'}" data-action="cam-auto" data-cam="${esc(id)}" ${x.auto ? 'disabled' : ''}>Automatisch kalibrieren</button>
+        <button class="btn small" data-action="cam-calib" data-cam="${esc(id)}">Von Hand</button>
       </div>`).join('')}
       <div class="train-box">
         <strong>Trainingsmodus${camOk ? `: ${anyTraining ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
@@ -913,6 +923,7 @@ app.addEventListener('click', (e) => {
     case 'camera-off': stopCameraLink(); break;
     case 'open-review': reviewer.open(); break;
     case 'cam-calib': startRemoteCalibration(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
+    case 'cam-auto': calibrator.onAuto(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
     case 'cam-train':
       // Alle Kameras gemeinsam ein- bzw. ausschalten.
       cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
