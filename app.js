@@ -16,7 +16,10 @@ import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
 import { calibrate, applyH, scoreAt } from './vision.js';
-import { Announcer, dartSpeech, visitSpeech, shouldSpeak, speechMode, nextSpeechMode, SPEECH_LABEL } from './speech.js';
+import {
+  Announcer, dartSpeech, visitSpeech, shouldSpeak, speechMode, speechRate, voiceLabel, voiceQuality,
+  SPEECH_MODES, SPEECH_LABEL, SPEECH_RATES, RATE_LABEL,
+} from './speech.js';
 
 const app = document.getElementById('app');
 const toastEl = document.getElementById('toast');
@@ -26,6 +29,9 @@ const settings = store.loadSettings();
 // Sprachansage: "alle" | "kamera" | "aus" (Taste oben im Spiel).
 const announcer = new Announcer();
 let speech = speechMode(settings);
+announcer.rate = SPEECH_RATES[speechRate(settings)];
+announcer.setVoice(settings.voice);
+globalThis.speechSynthesis?.addEventListener?.('voiceschanged', () => { if (ui.dialog === 'speech') render(); });
 let dartSource = 'tipp'; // Herkunft des gerade eingetragenen Darts
 
 function speak(text, source) {
@@ -36,7 +42,26 @@ function setSpeech(mode) {
   speech = mode;
   store.saveSettings({ ...store.loadSettings(), speech });
   if (mode === 'aus') announcer.stop();
-  else announcer.say(mode === 'kamera' ? 'Ansage nur für Kamera-Darts' : 'Ansage an');
+}
+
+function setSpeechRate(key) {
+  announcer.rate = SPEECH_RATES[key];
+  store.saveSettings({ ...store.loadSettings(), speechRate: key });
+  speechSample();
+}
+
+function setVoice(uri) {
+  announcer.setVoice(uri);
+  store.saveSettings({ ...store.loadSettings(), voice: uri });
+  speechSample();
+}
+
+function speechSample() {
+  announcer.stop();
+  announcer.say('Tripel 20');
+  announcer.say('Tripel 20');
+  announcer.say('Tripel 20');
+  announcer.say('Gesamt 180');
 }
 
 const ui = {
@@ -205,7 +230,8 @@ function enterDart(seg, forcedMult) {
 
   const info = visitEndInfo(before, after);
   const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
-  speak(end ? `${dartSpeech(dart)}. ${end}` : dartSpeech(dart), dartSource);
+  speak(dartSpeech(dart), dartSource);
+  if (end) speak(end, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
   if (after.finished) hideToast();
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
@@ -674,7 +700,7 @@ function renderGame() {
       <h1>${ct ? 'Cut Throat · wenigste Punkte gewinnen' : `${game.startScore} · ${game.doubleOut ? 'Double-Out' : 'Single-Out'}`}</h1>
       <span class="spacer"></span>
       ${reviewer.count && !reviewer.isOpen ? `<button class="btn small primary" data-action="open-review">Spitzen markieren (${reviewer.count})</button>` : ''}
-      ${announcer.available ? `<button class="btn small" data-action="speech" aria-label="Sprachansage umschalten">Ansage: ${SPEECH_LABEL[speech]}</button>` : ''}
+      ${announcer.available ? `<button class="btn small" data-action="open-speech" aria-label="Sprachansage einstellen">Ansage: ${SPEECH_LABEL[speech]}</button>` : ''}
       <button class="btn small" data-action="open-camera">Kamera${cameraBadge()}</button>
       <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
       <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
@@ -698,6 +724,7 @@ function renderGame() {
   ${state.finished ? renderResult(state) : ''}
   ${ui.dialog === 'history' ? renderHistory(state) : ''}
   ${ui.dialog === 'abort' ? renderAbort() : ''}
+  ${ui.dialog === 'speech' ? renderSpeech() : ''}
   ${ui.dialog === 'camera' ? renderCamera() : ''}
   ${ui.dialog === 'train-clear' ? renderTrainClear() : ''}`;
 }
@@ -877,6 +904,32 @@ async function exportTraining() {
   a.remove();
 }
 
+function renderSpeech() {
+  const voices = announcer.voices();
+  const cur = announcer.voice?.voiceURI;
+  const rate = speechRate(store.loadSettings());
+  const list = voices.length
+    ? voices.map((v) => `<button class="btn voice" data-action="set-voice" data-uri="${esc(v.voiceURI)}" aria-pressed="${v.voiceURI === cur}">${esc(voiceLabel(v))}</button>`).join('')
+    : '<p class="muted">Keine deutsche Stimme gefunden.</p>';
+  const better = voices.some((v) => voiceQuality(v) !== 'einfach');
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="speech-title">
+    <div class="dialog">
+      <h2 id="speech-title">Ansage</h2>
+      <div class="seg">${SPEECH_MODES.map((m) => `<button data-action="set-speech" data-v="${m}" aria-pressed="${speech === m}">${SPEECH_LABEL[m]}</button>`).join('')}</div>
+      <h3>Tempo</h3>
+      <div class="seg">${Object.keys(SPEECH_RATES).map((k) => `<button data-action="set-rate" data-v="${k}" aria-pressed="${rate === k}">${RATE_LABEL[k]}</button>`).join('')}</div>
+      <h3>Stimme</h3>
+      <div class="voices">${list}</div>
+      <p class="muted">${better ? '' : 'Bessere Stimmen: '}Auf dem iPad unter Einstellungen › Bedienungshilfen › Gesprochene Inhalte › Stimmen › Deutsch eine Stimme mit „Premium“ oder „Erweitert“ laden (z. B. Anna). Danach die App neu öffnen, dann erscheint sie hier.</p>
+      <div class="row">
+        <button class="btn" data-action="speech-sample">Probe hören</button>
+        <span class="spacer"></span>
+        <button class="btn primary" data-action="close-dialog">Fertig</button>
+      </div>
+    </div>
+  </div>`;
+}
+
 function renderAbort() {
   return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="abort-title">
     <div class="dialog narrow">
@@ -993,7 +1046,11 @@ app.addEventListener('click', (e) => {
     case 'edit-dart': ui.editIndex = i; ui.mod = 1; ui.dialog = null; break;
     case 'cancel-edit': ui.editIndex = null; break;
     case 'cancel-ask': ui.askManual = false; askQueue.run(); break;
-    case 'speech': setSpeech(nextSpeechMode(speech)); break;
+    case 'open-speech': hideToast(); ui.dialog = 'speech'; break;
+    case 'set-speech': setSpeech(el.dataset.v); break;
+    case 'set-rate': setSpeechRate(el.dataset.v); break;
+    case 'set-voice': setVoice(el.dataset.uri); break;
+    case 'speech-sample': speechSample(); return;
     case 'open-history': ui.dialog = 'history'; break;
     case 'open-abort': ui.dialog = 'abort'; break;
     case 'open-camera':
