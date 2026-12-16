@@ -392,3 +392,44 @@ export function encodeWav(samples, sampleRate) {
   }
   return new Uint8Array(buf);
 }
+
+// ---------- Geschütztes Paket (verschlüsselt im Repo) ----------
+// Format: "DZP1" | Runden (uint32) | Salz (16) | IV (12) | AES-256-GCM(ZIP).
+// Der Schlüssel entsteht per PBKDF2-SHA256 aus dem Passwort; das Passwort
+// selbst steht nirgends im Repo.
+
+export const PROTECTED_PACK = 'packs/caller-1.bin';
+const MAGIC = [0x44, 0x5a, 0x50, 0x31]; // DZP1
+
+async function deriveKey(password, salt, rounds) {
+  const base = await crypto.subtle.importKey('raw', new TextEncoder().encode(password), 'PBKDF2', false, ['deriveKey']);
+  return crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt, iterations: rounds }, base, { name: 'AES-GCM', length: 256 }, false, ['encrypt', 'decrypt']);
+}
+
+/** Bytes (z. B. ein ZIP) mit Passwort verschlüsseln. */
+export async function encryptBytes(data, password, rounds = 600000) {
+  const salt = crypto.getRandomValues(new Uint8Array(16));
+  const iv = crypto.getRandomValues(new Uint8Array(12));
+  const key = await deriveKey(password, salt, rounds);
+  const ct = new Uint8Array(await crypto.subtle.encrypt({ name: 'AES-GCM', iv }, key, data));
+  const out = new Uint8Array(4 + 4 + 16 + 12 + ct.length);
+  out.set(MAGIC, 0);
+  new DataView(out.buffer).setUint32(4, rounds, true);
+  out.set(salt, 8);
+  out.set(iv, 24);
+  out.set(ct, 36);
+  return out;
+}
+
+/** Gegenstück zu encryptBytes; falsches Passwort -> Fehler "Falsches Passwort." */
+export async function decryptBytes(bytes, password) {
+  const u8 = new Uint8Array(bytes);
+  if (u8.length < 36 || MAGIC.some((b, i) => u8[i] !== b)) throw new Error('Unbekanntes Dateiformat.');
+  const rounds = new DataView(u8.buffer, u8.byteOffset).getUint32(4, true);
+  const key = await deriveKey(password, u8.slice(8, 24), rounds);
+  try {
+    return new Uint8Array(await crypto.subtle.decrypt({ name: 'AES-GCM', iv: u8.slice(24, 36) }, key, u8.subarray(36)));
+  } catch {
+    throw new Error('Falsches Passwort.');
+  }
+}

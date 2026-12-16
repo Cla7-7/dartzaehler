@@ -394,3 +394,4 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .rec-chip { min-width: 52px; padding: 8px 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); font: inherit; font-weight: 600; }
 .rec-chip.done { background: #e7f5ea; border-color: #9fd3ab; }
 .rec-chip.cur { outline: 3px solid var(--accent); }
+.pw-input { flex: 1; font-size: 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }

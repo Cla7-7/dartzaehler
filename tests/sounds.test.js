@@ -138,3 +138,13 @@ test('Eigene Aufnahmen: Liste, Gesamt + Zahl, Stille schneiden, WAV', () => {
   assert.equal(extOf('audio/wav'), 'wav');
   assert.equal(extOf('audio/mp4'), 'm4a');
 });
+
+test('Geschütztes Paket: verschlüsseln, entschlüsseln, falsches Passwort', async () => {
+  const { encryptBytes, decryptBytes } = await import('../sounds.js');
+  const data = new TextEncoder().encode('ZIP-Inhalt');
+  const enc = await encryptBytes(data, 'geheim', 1000);
+  assert.ok(!Buffer.from(enc).includes(Buffer.from('ZIP-Inhalt')));
+  assert.equal(new TextDecoder().decode(await decryptBytes(enc, 'geheim')), 'ZIP-Inhalt');
+  await assert.rejects(decryptBytes(enc, 'falsch'), /Falsches Passwort/);
+  await assert.rejects(decryptBytes(new Uint8Array(40), 'x'), /Dateiformat/);
+});

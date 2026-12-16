@@ -27,6 +27,8 @@ self.addEventListener('activate', (e) => {
 // Erst Netz (damit Updates ankommen), ohne Netz aus dem Cache.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
+  // Geschützte Pakete nicht zwischenspeichern: entschlüsselt liegen sie ohnehin in IndexedDB.
+  if (e.request.url.includes('/packs/')) return;
   if (isBig(e.request.url)) {
     // Große Dateien: erst Cache, sonst einmal laden und merken.
     e.respondWith(caches.open(BIG_VERSION).then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit
