@@ -1,5 +1,6 @@
 // Spitzen markieren (Trainingsmodus) auf dem iPad.
-// Die Kamera schickt nach jedem Dart einen vergrößerten Bildausschnitt.
+// Die Kamera schickt nach jedem Dart einen vergrößerten Bildausschnitt, bei
+// von Hand eingetragenen oder korrigierten Darts ein Bild vom ganzen Board.
 // Hier tippt man die Stelle an, wo die Spitze im Board steckt. Das Fenster
 // ist unabhängig vom Rest der Oberfläche, die bei jedem Tipp neu gezeichnet wird.
 
@@ -100,13 +101,19 @@ export class Reviewer {
 
   updateHead() {
     const n = this.queue.length + 1;
-    const onBoard = this.current !== this.base;
+    const onBoard = this.current !== this.base || this.current.view === 'board';
+    const m = this.base.manual;
+    const what = m === 'übersehen' ? `übersehen, von Hand ${this.base.guessLabel}`
+      : m === 'korrigiert' ? `korrigiert auf ${this.base.guessLabel}${this.base.cameraLabel ? ` (Kamera: ${this.base.cameraLabel})` : ''}`
+        : `${this.base.camName || 'Kamera'}: ${this.base.guessLabel}`;
     this.el.querySelector('#rv-title').textContent =
-      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${this.base.camName || 'Kamera'}: ${this.base.guessLabel}`;
+      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${m && this.base.camName ? `${this.base.camName}, ` : ''}${what}`;
     const b = this.el.querySelector('[data-rv="board"]');
     b.hidden = !this.base.boardView;
     b.textContent = onBoard ? 'Ausschnitt' : 'Ganzes Board';
-    this.el.querySelector('.rv-hint').textContent = onBoard
+    this.el.querySelector('.rv-hint').textContent = m
+      ? `Tippe auf die Spitze des Darts mit ${this.base.guessLabel}. Steckt er nicht mehr im Board: „Kein Dart“.`
+      : onBoard
       ? 'Ganzes Board: Tippe auf die Spitze des Darts, der gerade geworfen wurde.'
       : 'Tippe genau auf die Stelle, an der die Spitze im Board steckt. Gestrichelt: Vorschlag der Kamera. Dart nicht zu sehen? „Ganzes Board“.';
   }
@@ -127,7 +134,7 @@ export class Reviewer {
     c.width = s.size; c.height = s.size;
     const ctx = c.getContext('2d');
     ctx.drawImage(s.img, 0, 0, s.size, s.size);
-    const u = s.size / (s === this.base ? 320 : 640);
+    const u = s.size / (s.view === 'board' ? 640 : 320);
     ctx.lineWidth = 1.5 * u;
     ctx.strokeStyle = 'rgba(255,255,255,0.8)';
     ctx.setLineDash([4 * u, 4 * u]);

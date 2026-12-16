@@ -74,6 +74,7 @@ const link = new CameraLink(
     if (msg.type === 'calib') { applyRemoteCalib(msg); return; }
     if (msg.type === 'autocalib') { if (video.videoWidth && !s.auto) { stopRun(); startCalibration(true); } return; }
     if (msg.type === 'training') { setTraining(!!msg.on); return; }
+    if (msg.type === 'capture') { captureManual(msg); return; }
     if (msg.type === 'ack') {
       if (s.linkState.state !== 'verbunden' && !s.localLink) { s.localLink = true; renderLink(); }
       const h = s.hits.find((x) => x.id === msg.id);
@@ -696,6 +697,13 @@ function loop() {
       if (ev?.frames) r.lastQuiet = new Uint8ClampedArray(data.length);
       r.lastQuiet.set(data);
     }
+    // Bild vom Board nach dem Ziehen (bzw. beim Start) merken: Vorher-Bild für
+    // Darts, die die Kamera übersehen hat und die am iPad von Hand kommen.
+    if (ev?.type === 'reset') { r.needStart = true; r.visitHits = []; }
+    if (!ev && !r.detector.changing && (r.needStart || !r.visitStart)) {
+      r.visitStart = Uint8ClampedArray.from(data);
+      r.needStart = false;
+    }
     if (ev) { console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
     drawRun();
   }
@@ -787,6 +795,7 @@ async function handleEventNow(ev) {
   }));
   s.hits.push(hit);
   if (s.hits.length > 6) s.hits.shift();
+  (r.visitHits ||= []).push({ id: hit.id, x: +ev.tip.x.toFixed(1), y: +ev.tip.y.toFixed(1) });
   send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
@@ -906,6 +915,47 @@ function boardImage(r) {
   c.width = size; c.height = size;
   c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
   return { image: c.toDataURL('image/jpeg', 0.85), size, box: { x: sx, y: sy, side } };
+}
+
+/**
+ * Am iPad von Hand eingetragener oder korrigierter Dart: Bild vom ganzen Board
+ * als Trainingsbeispiel schicken (Spitze wird am iPad markiert). Vorher-Bild ist
+ * das Board nach dem letzten Ziehen, die schon erkannten Darts stehen in known.
+ */
+function captureManual(msg) {
+  const r = s.run;
+  if (!r || s.mode !== 'run' || !video.videoWidth || !r.lastQuiet) return;
+  const board = boardImage(r);
+  const kb = board.size / board.box.side;
+  const hit = msg.ref ? s.hits.find((h) => h.id === msg.ref) : null;
+  const vt = hit ? { x: hit.tip.x / r.scale + r.crop.x0, y: hit.tip.y / r.scale + r.crop.y0 } : null;
+  const guess = vt
+    ? { x: +((vt.x - board.box.x) * kb).toFixed(1), y: +((vt.y - board.box.y) * kb).toFixed(1) }
+    : { x: board.size / 2, y: board.size / 2 };
+  const sent = send({
+    type: 'sample',
+    id: msg.id,
+    manual: msg.reason === 'korrigiert' ? 'korrigiert' : 'übersehen',
+    image: board.image,
+    size: board.size,
+    guess,
+    guessLabel: msg.label || '?',
+    cameraLabel: hit ? hit.label : null,
+    box: board.box,
+    view: 'board',
+    video: { w: video.videoWidth, h: video.videoHeight },
+    calib: s.calib?.points || null,
+    replay: {
+      before: frameImage(r.visitStart || r.lastQuiet, r.pw, r.ph),
+      after: frameImage(r.lastQuiet, r.pw, r.ph),
+      w: r.pw, h: r.ph, crop: r.crop, scale: r.scale, threshold: s.threshold,
+      tip: hit ? hit.tip : null,
+      known: (r.visitHits || []).filter((k) => k.id !== msg.ref),
+    },
+    time: Date.now(),
+  });
+  if (sent) s.sentSamples = (s.sentSamples || 0) + 1;
+  renderTraining();
 }
 
 /** Bildausschnitt rund um den erkannten Dart aus dem vollen Kamerabild schneiden und senden. */

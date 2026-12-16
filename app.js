@@ -85,6 +85,7 @@ const ui = {
   cams: new Map(), // Kameras nach Kennung: { name, mode, video, calibrated, training, seen }
   scoringCam: null, // Kamera, deren Darts ins Spiel gehen (die anderen sammeln nur Trainingsbilder)
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
+  trainNew: null, // { total, manual }: seit dem letzten Export dazugekommen
 };
 
 let game = store.loadGame();
@@ -192,12 +193,35 @@ function startGame(players) {
   render();
 }
 
+/** Zählende Kamera, falls sie gerade verbunden ist und Bilder liefert. */
+function scoringCamera() {
+  const cam = ui.scoringCam && ui.cams.get(ui.scoringCam);
+  if (!cameraLink || !cam || cam.mode !== 'run' || Date.now() - cam.seen > CAM_STALE_MS) return null;
+  return ui.scoringCam;
+}
+
+/**
+ * Von Hand eingetragen oder korrigiert, obwohl die Kamera läuft: Kamera schickt
+ * ein Bild vom ganzen Board, das als Trainingsbeispiel gespeichert wird.
+ * ref = ID des Kamera-Darts, der korrigiert wurde.
+ */
+function requestCapture(dart, reason, ref) {
+  const cam = scoringCamera();
+  if (!cam || (reason === 'übersehen' && dart.seg === 0)) return;
+  cameraLink.send({
+    type: 'capture', to: cam === 'alt' ? undefined : cam,
+    id: `hand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
+    ref: ref || undefined, reason, label: dartLabel(dart),
+  });
+}
+
 function enterDart(seg, forcedMult) {
   let mult = forcedMult ?? (seg === 0 ? 1 : ui.mod);
   if (ui.askManual) {
     // Wert für den nachgefragten Kamera-Dart (statt eines neuen Darts).
     if (!isValidDart({ seg, mult })) return;
     ui.askManual = false;
+    requestCapture({ seg, mult }, 'korrigiert', askQueue.current?.msg.id);
     ui.mod = 1;
     askQueue.answer({ seg, mult });
     return;
@@ -208,6 +232,9 @@ function enterDart(seg, forcedMult) {
   if (isCT(game) && seg !== 0 && !isTarget(seg)) return;
 
   if (ui.editIndex !== null) {
+    const camId = [...cameraDarts].find(([, i]) => i === ui.editIndex)?.[0];
+    const old = game.darts[ui.editIndex];
+    if (camId && (old.seg !== dart.seg || old.mult !== dart.mult)) requestCapture(dart, 'korrigiert', camId);
     game.darts[ui.editIndex] = dart;
     ui.newDart = ui.editIndex;
     ui.editIndex = null;
@@ -222,6 +249,7 @@ function enterDart(seg, forcedMult) {
 
   const before = play(game);
   if (before.finished) return;
+  if (dartSource !== 'kamera') requestCapture(dart, 'übersehen');
   game.darts.push(dart);
   ui.newDart = game.darts.length - 1;
   ui.mod = 1;
@@ -232,7 +260,7 @@ function enterDart(seg, forcedMult) {
   const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
   speak(dartSpeech(dart), dartSource);
   if (end) speak(end, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
-  if (after.finished) hideToast();
+  if (after.finished) { hideToast(); refreshTrainNew(); }
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
     else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
@@ -295,7 +323,8 @@ const askQueue = new AskQueue({
 const cameraDarts = new Map();
 
 const reviewer = new Reviewer((sample, tip) => {
-  if (sample) saveTrainingSample(sample, tip);
+  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel.
+  if (sample && !(sample.manual && !tip)) saveTrainingSample(sample, tip);
   render();
 });
 
@@ -333,12 +362,15 @@ async function saveTrainingSample(sample, tip) {
       calib: sample.calib,
       view: sample.view || 'crop',
       cam: sample.cam || null,
-      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null } : null,
+      replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
+      manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
+      cameraLabel: sample.cameraLabel || null,
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
+  if (game && play(game).finished) refreshTrainNew();
   // Spiel korrigieren: falscher Wert oder gar kein Dart.
-  const idx = cameraDarts.get(sample.id);
+  const idx = sample.manual ? null : cameraDarts.get(sample.id); // von Hand eingetragen: Wert steht schon
   if (game && idx != null && idx < game.darts.length) {
     let fixed = tip ? dart : null;
     if (fixed && isCT(game) && fixed.seg !== 0 && !isTarget(fixed.seg)) fixed = { seg: 0, mult: 1 };
@@ -445,7 +477,8 @@ function onCameraMessage(msg, reply) {
     // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
     const st = game ? play(game) : null;
     const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
-    if (reviewer.count >= 3 || !visitOpen) reviewer.open();
+    // Von Hand eingetragen: gleich markieren, man steht ja gerade am iPad.
+    if (msg.manual || reviewer.count >= 3 || !visitOpen) reviewer.open();
     render();
     return;
   }
@@ -751,6 +784,7 @@ function renderResultCT(state) {
         <thead><tr><th>Spieler</th><th>Punkte</th><th>Marks</th><th>MPR</th><th>Darts</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      ${trainNote()}
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
@@ -783,6 +817,7 @@ function renderResult(state) {
         <thead><tr><th>Spieler</th><th>Ø 3 Darts</th><th>Darts</th><th>Höchste</th><th>180er</th></tr></thead>
         <tbody>${rows}</tbody>
       </table></div>
+      ${trainNote()}
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
@@ -892,14 +927,42 @@ function renderTrainClear() {
   </div>`;
 }
 
+/** Noch nicht exportierte Trainingsbeispiele zählen (für den Hinweis am Spielende). */
+function refreshTrainNew() {
+  const since = store.loadSettings().trainingExportedAt || 0;
+  training.countSince(since).then((n) => {
+    if (n.total === ui.trainNew?.total && n.manual === ui.trainNew?.manual) return;
+    ui.trainNew = n;
+    render();
+  }).catch(() => {});
+}
+
+function markExported() {
+  store.saveSettings({ ...store.loadSettings(), trainingExportedAt: Date.now() });
+  ui.trainNew = { total: 0, manual: 0 };
+  render();
+}
+
+/** Hinweis im Ergebnis-Fenster: neue Trainingsdaten exportieren. */
+function trainNote() {
+  const n = ui.trainNew;
+  if (!n?.total) return '';
+  return `<div class="train-note">
+      <span>${n.total} neue Trainingsbilder${n.manual ? `, davon ${n.manual} von Hand eingetragen` : ''}, noch nicht exportiert. Bitte exportieren und im Chat hochladen.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="train-export">Jetzt exportieren</button>
+    </div>`;
+}
+
 async function exportTraining() {
   const { blob, count } = await training.exportZip();
   if (!count) return;
   const name = `dart-training-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); return; } catch { /* abgebrochen */ }
+    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); markExported(); return; } catch { return; /* abgebrochen */ }
   }
+  markExported();
   const a = document.createElement('a');
   a.href = URL.createObjectURL(blob);
   a.download = name;

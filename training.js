@@ -52,6 +52,23 @@ export async function countSamples() {
   });
 }
 
+/** Wie viele Beispiele sind neuer als time (ms)? manual = davon von Hand eingetragen. */
+export async function countSince(time) {
+  const db = await openDb();
+  return new Promise((resolve, reject) => {
+    let total = 0, manual = 0;
+    const req = db.transaction(STORE).objectStore(STORE).openCursor();
+    req.onsuccess = () => {
+      const c = req.result;
+      if (!c) { resolve({ total, manual }); return; }
+      const m = c.value.meta || {};
+      if ((m.time || 0) > time) { total++; if (m.manual) manual++; }
+      c.continue();
+    };
+    req.onerror = () => reject(req.error);
+  });
+}
+
 export function clearSamples() {
   return tx('readwrite', (s) => s.clear());
 }
