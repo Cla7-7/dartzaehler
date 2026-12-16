@@ -419,11 +419,15 @@ function onCameraMessage(msg, reply) {
     if (ui.dialog === 'camera') render();
     return;
   }
+  if (msg.type === 'moved') {
+    showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}Kamera wurde bewegt. Zählen pausiert, sie kalibriert sich neu …`);
+    return;
+  }
   if (msg.type === 'autocalib') {
     const name = ui.cams.size > 1 ? `${camName(camId)}: ` : '';
-    showToast(msg.ok ? `${name}Board automatisch kalibriert.` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
+    showToast(msg.ok ? `${name}${msg.again ? 'Neu kalibriert, es wird wieder gezählt.' : 'Board automatisch kalibriert.'}` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
     // Ergebnis zum Nachsehen zeigen: Standbild mit dem gelben Gitter.
-    if (msg.ok && !reviewer.isOpen && (!calibrator.isOpen || calibrator.cam === msg.cam)) {
+    if (msg.ok && !msg.again && !reviewer.isOpen && (!calibrator.isOpen || calibrator.cam === msg.cam)) {
       if (calibrator.isOpen) calibrator.close();
       ui.dialog = null;
       calibrator.open(msg.cam, { auto: msg.text || '' });

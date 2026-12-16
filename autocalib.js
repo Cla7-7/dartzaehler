@@ -383,3 +383,20 @@ export function calibPointsFrom(toBoard) {
   if (!toImage) return null;
   return CALIB_POINTS.map((p) => applyH(toImage, p.x, p.y));
 }
+
+/**
+ * Wie weit lässt sich optisch zoomen, damit das Board (mit Surround und Rand
+ * für herausstehende Darts) gerade noch ganz im Bild bleibt? Kamera-Zoom
+ * schneidet um die Bildmitte zu. Ergebnis: Faktor >= 1 (1 = nicht zoomen).
+ * toImage: Board (mm) -> Bild (px), w/h: Bildgröße.
+ */
+export function zoomFactorFor(toImage, w, h, { radius = 205, margin = 0.05 } = {}) {
+  const cx = w / 2, cy = h / 2;
+  let need = 0;
+  for (let a = 0; a < 72; a++) {
+    const t = (a / 72) * 2 * Math.PI;
+    const p = applyH(toImage, radius * Math.sin(t), radius * Math.cos(t));
+    need = Math.max(need, Math.abs(p.x - cx) / (cx * (1 - margin)), Math.abs(p.y - cy) / (cy * (1 - margin)));
+  }
+  return need > 0 ? Math.max(1, 1 / need) : 1;
+}
