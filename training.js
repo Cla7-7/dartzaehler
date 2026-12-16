@@ -133,9 +133,9 @@ export function makeZip(files) {
   return new Blob([...parts, ...central, end], { type: 'application/zip' });
 }
 
-/** Alle Beispiele als ZIP: images/<id>.jpg und labels.json. */
-export async function exportZip() {
-  const samples = await allSamples();
+/** Beispiele (neuer als since, ms) als ZIP: images/<id>.jpg und labels.json. */
+export async function exportZip(since = 0) {
+  const samples = (await allSamples()).filter((x) => (x.meta?.time || 0) > since);
   samples.sort((a, b) => a.meta.time - b.meta.time);
   const files = [];
   const labels = [];

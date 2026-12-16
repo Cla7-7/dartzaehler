@@ -261,7 +261,7 @@ function enterDart(seg, forcedMult) {
   const end = visitSpeech(info, { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' });
   speak(dartSpeech(dart), dartSource);
   if (end) speak(end, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
-  if (after.finished) { hideToast(); refreshTrainNew(); }
+  if (after.finished) { hideToast(); refreshTrainNew(); if (reviewer.count) reviewer.open(); }
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
     else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
@@ -789,8 +789,8 @@ function renderResultCT(state) {
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
-        <button class="btn" data-action="new-game">Neues Spiel</button>
-        <button class="btn primary" data-action="play-again">Nochmal spielen</button>
+        <button class="btn" data-action="new-game" ${gateAttr()}>Neues Spiel</button>
+        <button class="btn primary" data-action="play-again" ${gateAttr()}>Nochmal spielen</button>
       </div>
       <span class="muted" style="font-size:14px">Bei „Nochmal spielen“ beginnt ${esc(rotatePlayers(game.players)[0].name)}. Statistiken werden für Profile gespeichert.</span>
     </div>
@@ -822,8 +822,8 @@ function renderResult(state) {
       <div class="row">
         <button class="btn" data-action="undo">Letzten Dart zurücknehmen</button>
         <span class="spacer"></span>
-        <button class="btn" data-action="new-game">Neues Spiel</button>
-        <button class="btn primary" data-action="play-again">Nochmal spielen</button>
+        <button class="btn" data-action="new-game" ${gateAttr()}>Neues Spiel</button>
+        <button class="btn primary" data-action="play-again" ${gateAttr()}>Nochmal spielen</button>
       </div>
       <span class="muted" style="font-size:14px">Bei „Nochmal spielen“ beginnt ${esc(rotatePlayers(game.players)[0].name)}. Statistiken werden für Profile gespeichert.</span>
     </div>
@@ -944,19 +944,45 @@ function markExported() {
   render();
 }
 
-/** Hinweis im Ergebnis-Fenster: neue Trainingsdaten exportieren. */
+/**
+ * Training am Spielende: erst offene Spitzen markieren, dann exportieren.
+ * Solange das offen ist, geht es erst nach Export oder „Überspringen“ weiter.
+ */
+function trainGate() {
+  if (!game || game.trainSkipped) return null;
+  const open = reviewer.count;
+  const n = ui.trainNew?.total || 0;
+  if (!open && !n) return null;
+  return { open, n, manual: ui.trainNew?.manual || 0 };
+}
+
+/** Hinweis im Ergebnis-Fenster. */
 function trainNote() {
-  const n = ui.trainNew;
-  if (!n?.total) return '';
-  return `<div class="train-note">
-      <span>${n.total} neue Trainingsbilder${n.manual ? `, davon ${n.manual} von Hand eingetragen` : ''}, noch nicht exportiert. Bitte exportieren und im Chat hochladen.</span>
+  const g = trainGate();
+  if (!g) return '';
+  if (g.open) {
+    return `<div class="train-note">
+      <span>Noch ${g.open === 1 ? '1 Spitze' : `${g.open} Spitzen`} zu markieren, danach die Trainingsdaten exportieren.</span>
       <span class="spacer"></span>
-      <button class="btn small" data-action="train-export">Jetzt exportieren</button>
+      <button class="btn small primary" data-action="open-review">Markieren</button>
+      <button class="btn small ghost" data-action="train-skip">Überspringen</button>
+    </div>`;
+  }
+  return `<div class="train-note">
+      <span>${g.n === 1 ? '1 neues Trainingsbild' : `${g.n} neue Trainingsbilder`}${g.manual ? `, davon ${g.manual} von Hand eingetragen` : ''}. Bitte exportieren und im Chat hochladen.</span>
+      <span class="spacer"></span>
+      <button class="btn small primary" data-action="train-export-new">Exportieren</button>
+      <button class="btn small ghost" data-action="train-skip">Überspringen</button>
     </div>`;
 }
 
-async function exportTraining() {
-  const { blob, count } = await training.exportZip();
+/** Ergebnis-Fenster: Weiter-Tasten erst nach Export oder Überspringen. */
+const gateAttr = () => (trainGate() ? 'disabled title="Erst Trainingsdaten exportieren oder überspringen"' : '');
+
+/** onlyNew: nur seit dem letzten Export dazugekommene Bilder (Export pro Spiel). */
+async function exportTraining(onlyNew = false) {
+  const since = onlyNew ? store.loadSettings().trainingExportedAt || 0 : 0;
+  const { blob, count } = await training.exportZip(since);
   if (!count) return;
   const name = `dart-training-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
@@ -1136,12 +1162,14 @@ app.addEventListener('click', (e) => {
       cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
       return;
     case 'train-export': exportTraining(); return;
+    case 'train-export-new': exportTraining(true); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;
     case 'train-clear-yes': training.clearSamples().then(() => { ui.trainCount = 0; ui.dialog = 'camera'; render(); }); return;
     case 'close-dialog': ui.dialog = null; break;
     case 'abort': abortGame(); return;
-    case 'play-again': playAgain(); return;
-    case 'new-game': newGame(); return;
+    case 'play-again': if (!trainGate()) playAgain(); return;
+    case 'new-game': if (!trainGate()) newGame(); return;
+    case 'train-skip': if (game) { game.trainSkipped = true; persistGame(); } break;
 
     // Spieler-Seite
     case 'rename': ui.renameId = el.dataset.id; ui.deleteId = null; break;

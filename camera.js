@@ -905,17 +905,25 @@ function frameImage(pixels, w, h) {
   return c.toDataURL('image/jpeg', 0.95);
 }
 
-/** Quadratisches Bild vom ganzen Board (Ausschnitt der Erkennung) als dataURL. */
+/**
+ * Quadratisches Bild vom ganzen Board samt Zahlenring als dataURL: der ganze
+ * Erkennungsausschnitt, auf ein Quadrat mit grauem Rand aufgefüllt (früher war
+ * das Quadrat höchstens so breit wie das Hochkant-Video und schnitt oben ab).
+ * box: Quadrat in Videopixeln (darf über den Bildrand hinausgehen).
+ */
 function boardImage(r) {
-  const vw = video.videoWidth, vh = video.videoHeight;
-  const side = Math.min(Math.max(r.crop.cw, r.crop.ch), vw, vh);
-  const sx = Math.max(0, Math.min(vw - side, r.crop.x0 + r.crop.cw / 2 - side / 2));
-  const sy = Math.max(0, Math.min(vh - side, r.crop.y0 + r.crop.ch / 2 - side / 2));
+  const { x0, y0, cw, ch } = r.crop;
+  const side = Math.max(cw, ch);
   const size = Math.round(Math.min(BOARD_MAX, side));
+  const k = size / side;
+  const box = { x: x0 - (side - cw) / 2, y: y0 - (side - ch) / 2, side };
   const c = document.createElement('canvas');
   c.width = size; c.height = size;
-  c.getContext('2d').drawImage(video, sx, sy, side, side, 0, 0, size, size);
-  return { image: c.toDataURL('image/jpeg', 0.85), size, box: { x: sx, y: sy, side } };
+  const ctx = c.getContext('2d');
+  ctx.fillStyle = 'rgb(60,60,60)';
+  ctx.fillRect(0, 0, size, size);
+  ctx.drawImage(video, x0, y0, cw, ch, (x0 - box.x) * k, (y0 - box.y) * k, cw * k, ch * k);
+  return { image: c.toDataURL('image/jpeg', 0.85), size, box };
 }
 
 /**
