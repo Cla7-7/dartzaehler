@@ -150,6 +150,25 @@ export class Announcer {
     } catch { /* still bleiben */ }
   }
 
+  /** Wie say, aber mit Promise, das nach dem Sprechen erfüllt ist (für die Sound-Warteschlange). */
+  sayAndWait(text) {
+    return new Promise((resolve) => {
+      if (!text || !this.available) { resolve(); return; }
+      if (!this.voice) this.pickVoice();
+      const timer = setTimeout(resolve, 1500 + text.length * 150); // falls onend ausbleibt
+      const end = () => { clearTimeout(timer); resolve(); };
+      try {
+        const u = new this.Utterance(text);
+        u.lang = 'de-DE';
+        if (this.voice) u.voice = this.voice;
+        u.rate = this.rate;
+        u.onend = end;
+        u.onerror = end;
+        this.synth.speak(u);
+      } catch { end(); }
+    });
+  }
+
   stop() {
     if (this.available) this.synth.cancel();
   }
