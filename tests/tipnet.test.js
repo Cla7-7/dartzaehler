@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { pickTip, tipWindow, NET_SIZE } from '../tipnet.js';
+import { pickTip, tipWindow, setBoardSize, NET_SIZE, WIN_PER_BOARD } from '../tipnet.js';
 
 test('Fenster entspricht dem 1280er Maßstab', () => {
   const w = tipWindow(1080, 1920, 500, 900);
@@ -73,4 +73,19 @@ test('listTips liefert alle Kandidaten, stärkste zuerst', async () => {
   const data = new Float32Array(5 * n);
   cols.forEach((c, i) => c.forEach((v, j) => { data[j * n + i] = v; }));
   assert.deepEqual(listTips(data, n, 320, 320, 320, 0.3).map((t) => t.x), [300, 100]);
+});
+
+test('Fenster wächst mit dem Board, nicht mit dem Video', () => {
+  // Kleines Board im 4K-Bild (Fabians Aufbau 17.12.): kleineres Fenster, mehr Pixel je Dart.
+  assert.equal(tipWindow(2160, 3840, 1000, 600, 646).side, WIN_PER_BOARD * 646);
+  // Großes Board: Fenster etwa wie früher.
+  assert.ok(Math.abs(tipWindow(2160, 3840, 1000, 600, 880).side - 1920) < 100);
+  // Grenzen: nie kleiner als der Netz-Eingang, nie größer als das Video.
+  assert.equal(tipWindow(1080, 1920, 0, 0, 100).side, NET_SIZE);
+  assert.equal(tipWindow(1080, 1920, 0, 0, 2000).side, 1920);
+  // Ohne Board-Größe: altes festes Fenster.
+  setBoardSize(646);
+  assert.equal(tipWindow(2160, 3840, 0, 0).side, WIN_PER_BOARD * 646);
+  setBoardSize(0);
+  assert.equal(tipWindow(2160, 3840, 0, 0).side, 1920);
 });
