@@ -1073,7 +1073,7 @@ function renderDeleteAsk() {
   return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="del-title">
     <div class="dialog narrow">
       <h2 id="del-title">Exportierte Bilder vom iPad löschen?</h2>
-      <p class="muted" style="margin:0">Der Export ist gespeichert. Die ${ui.trainCount ?? ''} Trainingsbilder auf diesem iPad brauchen Platz (etwa 250 KB pro Bild). Lösche sie erst, wenn die ZIP-Datei sicher angekommen ist.</p>
+      <p class="muted" style="margin:0">${ui.askDelete === 'unsicher' ? '<b>Der Export wurde abgebrochen oder ist fehlgeschlagen.</b> Prüfe, ob die ZIP-Datei angekommen ist (z. B. in der Dateien-App); sonst behalten und nochmal exportieren.' : 'Der Export ist gespeichert.'} Die ${ui.trainCount ?? ''} Trainingsbilder auf diesem iPad brauchen Platz (etwa 250 KB pro Bild). Lösche sie erst, wenn die ZIP-Datei sicher angekommen ist.</p>
       <div class="row"><span class="spacer"></span>
         <button class="btn" data-action="delete-keep">Behalten</button>
         <button class="btn primary" data-action="delete-yes">Vom iPad löschen</button>
@@ -1125,7 +1125,16 @@ async function exportTraining(onlyNew = false) {
   const name = `dart-training-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); markExported(); return; } catch { return; /* abgebrochen */ }
+    try {
+      await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' });
+      markExported();
+      return;
+    } catch (e) {
+      // Abgebrochen oder Speichern fehlgeschlagen: Ob die Datei angekommen ist,
+      // weiß nur Fabian. Löschen trotzdem anbieten, mit Hinweis, erst zu prüfen.
+      if (e?.name === 'AbortError') { ui.askDelete = 'unsicher'; render(); return; }
+      // Sonst (z. B. NotAllowedError, weil das Packen zu lange dauerte): normal herunterladen.
+    }
   }
   markExported();
   const a = document.createElement('a');
@@ -1323,8 +1332,8 @@ app.addEventListener('click', (e) => {
       // Alle Kameras gemeinsam ein- bzw. ausschalten.
       cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
       return;
-    case 'train-export': exportTraining(); return;
-    case 'train-export-new': exportTraining(true); return;
+    case 'train-export': exportTraining().catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;
+    case 'train-export-new': exportTraining(true).catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;
     case 'delete-keep': ui.askDelete = false; break;
     case 'delete-yes': ui.askDelete = false; training.clearSamples().then(() => { ui.trainCount = 0; render(); }); return;
