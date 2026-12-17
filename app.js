@@ -399,8 +399,9 @@ const askQueue = new AskQueue({
 const cameraDarts = new Map();
 
 const reviewer = new Reviewer((sample, tip) => {
-  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel.
-  if (sample && !(sample.manual && !tip)) saveTrainingSample(sample, tip);
+  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel
+  // (außer mit Problem-Notiz, die soll in den Export).
+  if (sample && (!(sample.manual && !tip) || sample.note)) saveTrainingSample(sample, tip);
   // Zwei Kameras: die markierte Spitze in die Ansicht der anderen Kamera übertragen.
   const partner = sample?.partner;
   if (partner) {
@@ -484,6 +485,7 @@ async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
       cam: sample.cam || null,
       replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
       manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
+      note: sample.note || null, // „Problem melden“ beim Markieren: Freitext (Kamera hing …)
       cameraLabel: sample.cameraLabel || null,
       camVersion: sample.camVersion || null, // Version der Kamera-Seite beim Wurf
       appVersion: versionOf(import.meta.url),
@@ -576,7 +578,8 @@ function onCameraMessage(msg, reply) {
     return;
   }
   if (msg.type === 'moved') {
-    showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}Kamera wurde bewegt. Zählen pausiert, sie kalibriert sich neu …`);
+    const why = typeof msg.text === 'string' ? msg.text.slice(0, 60) : 'Kamera wurde bewegt';
+    showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}${why}. Zählen pausiert, sie kalibriert sich neu …`);
     return;
   }
   if (msg.type === 'autocalib') {

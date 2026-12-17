@@ -346,6 +346,9 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .review-overlay { z-index: 30; }
 .review-dialog { width: min(760px, 100%); height: 100%; }
 .review-dialog h2 { font-size: 22px; margin: 0 0 4px; }
+.rv-problem[hidden] { display: none; }
+.rv-problem { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }
+.rv-problem .rv-note { font-size: 17px; padding: 10px 12px; border: 1px solid #ccd; border-radius: 10px; }
 .review-wrap { flex: 1; min-height: 0; display: flex; align-items: center; justify-content: center; }
 .review-canvas { height: 100%; max-width: 100%; aspect-ratio: 1; object-fit: contain; border-radius: 12px; touch-action: none; background: #000; }
 

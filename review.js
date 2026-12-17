@@ -53,12 +53,21 @@ export class Reviewer {
           <h2 id="rv-title"></h2>
           <p class="muted rv-hint" style="margin:0"></p>
         </div>
+        <div class="rv-problem" hidden>
+          <div class="row">
+            <button class="btn small" data-rv-note="Kamera hing">Kamera hing</button>
+            <button class="btn small" data-rv-note="Falsches oder altes Bild">Falsches oder altes Bild</button>
+            <button class="btn small" data-rv-note="Dart nicht zu sehen">Dart nicht zu sehen</button>
+          </div>
+          <input type="text" class="rv-note" maxlength="200" placeholder="Was war los? (freiwillig, kommt mit in den Export)">
+        </div>
         <div class="review-wrap"><canvas class="review-canvas"></canvas></div>
         <div class="row">
           <button class="btn" data-rv="nodart">Kein Dart</button>
           <button class="btn ghost" data-rv="later">Später</button>
           <button class="btn" data-rv="board">Ganzes Board</button>
           <button class="btn" data-rv="unzoom" hidden>Ganz zeigen</button>
+          <button class="btn ghost" data-rv="problem">Problem melden</button>
           <span class="spacer"></span>
           <button class="btn primary" data-rv="ok">Passt</button>
         </div>
@@ -66,13 +75,21 @@ export class Reviewer {
     document.body.appendChild(el);
     this.el = el;
     this.canvas = el.querySelector('canvas');
+    const note = el.querySelector('.rv-note');
     el.addEventListener('click', (e) => {
+      const chip = e.target.closest('[data-rv-note]');
+      if (chip) {
+        const t = chip.dataset.rvNote;
+        note.value = note.value.includes(t) ? note.value : [t, note.value].filter(Boolean).join(', ');
+        return;
+      }
       const b = e.target.closest('[data-rv]');
       if (!b) return;
       const a = b.dataset.rv;
       if (a === 'later') { this.queue.unshift(this.base || this.current); this.current = null; this.close(); return; }
       if (a === 'board') { this.toggleBoard(); return; }
       if (a === 'unzoom') { this.resetView(); this.draw(); return; }
+      if (a === 'problem') { const p = el.querySelector('.rv-problem'); p.hidden = !p.hidden; if (!p.hidden) note.focus(); return; }
       this.finish(a === 'ok');
     });
     const point = (e) => {
@@ -171,6 +188,8 @@ export class Reviewer {
     this.base = this.current;
     if (!this.current) { this.close(); return; }
     this.tip = { ...this.current.guess };
+    const note = this.el?.querySelector('.rv-note');
+    if (note) { note.value = ''; this.el.querySelector('.rv-problem').hidden = true; }
     this.resetView();
     this.updateHead();
     const go = () => this.draw();
@@ -209,6 +228,8 @@ export class Reviewer {
     const s = this.current;
     if (!s) return;
     const tip = isDart ? { x: this.tip.x, y: this.tip.y } : null;
+    const note = this.el?.querySelector('.rv-note')?.value.trim();
+    if (note) s.note = note.slice(0, 200);
     this.current = null;
     this.base = null;
     this.onDone(s, tip);

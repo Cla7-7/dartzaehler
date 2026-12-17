@@ -130,7 +130,8 @@ setInterval(() => { if (link.code) sendStatus(); }, 10000);
 // das iPad ein Standbild anfordern, darauf kalibrieren und das Training
 // ein- und ausschalten.
 
-const FRAME_MAX = 1280; // längste Seite des Standbilds fürs iPad
+const FRAME_MAX = 1280;
+const RETRY_WAITS = [5, 5, 10, 15, 30]; // Sekunden bis zum nächsten automatischen Versuch // längste Seite des Standbilds fürs iPad
 
 function sendStatus() {
   if (!link.code) return;
@@ -311,7 +312,10 @@ async function recalibrateInRun() {
   // Klappt nicht: wie beim Start von Hand kalibrieren (am iPad).
   stopRun();
   startCalibration();
+  s.autoError = res.error || 'Board verdeckt';
+  updateCalibText();
   send({ type: 'autocalib', ok: false, text: res.error });
+  scheduleAutoRetry();
 }
 
 async function keepAwake() {
@@ -325,6 +329,33 @@ document.addEventListener('visibilitychange', () => {
   if (s.track?.readyState === 'ended') { stopRun(); startCamera(); return; }
   scheduleDrift(1500);
 });
+
+// ---------- Wächter: Kamerabild steht still ----------
+// Safari hält das Kamerabild manchmal an (Hintergrund, Speicher, Hitze). Dann
+// kommt kein neues Bild mehr, und Kalibrieren klappt nicht. Steht das Bild
+// länger als STALL_MS, wird die Kamera neu gestartet (und kalibriert sich neu).
+const STALL_MS = 8000;
+let lastVideoTime = -1, lastVideoChange = Date.now(), restarting = false;
+setInterval(() => {
+  if (s.source !== 'camera' || document.hidden || restarting || s.auto) { lastVideoChange = Date.now(); return; }
+  const t = video.currentTime;
+  if (t !== lastVideoTime) { lastVideoTime = t; lastVideoChange = Date.now(); return; }
+  const ended = s.track?.readyState === 'ended';
+  if (!ended && Date.now() - lastVideoChange < STALL_MS) return;
+  restartCamera(ended ? 'Kamera beendet' : 'Kamerabild stand still');
+}, 2000);
+
+async function restartCamera(why) {
+  restarting = true;
+  console.debug('[Kamera] Neustart:', why);
+  showMessage(`${why}, starte die Kamera neu …`);
+  send({ type: 'moved', text: why });
+  stopRun();
+  try { s.track?.stop(); } catch { /* egal */ }
+  await startCamera();
+  lastVideoChange = Date.now();
+  restarting = false;
+}
 
 function afterVideoReady() {
   $('start').hidden = true;
@@ -442,6 +473,30 @@ $('btn-calib').addEventListener('click', () => { stopRun(); startCalibration(); 
 $('btn-auto').addEventListener('click', () => { if (!s.auto) startAuto(); });
 
 /**
+ * Board nicht gefunden (z. B. jemand steht davor, zieht Darts): in wachsenden
+ * Abständen von selbst neu suchen, bis es klappt oder jemand von Hand kalibriert.
+ */
+let retryTimer = null, retryTick = null;
+function scheduleAutoRetry() {
+  clearTimeout(retryTimer);
+  clearInterval(retryTick);
+  if (s.mode !== 'calibrate' || s.manualTouch || s.source !== 'camera') return;
+  const wait = RETRY_WAITS[Math.min(s.retries || 0, RETRY_WAITS.length - 1)];
+  s.retries = (s.retries || 0) + 1;
+  s.retryIn = wait;
+  updateCalibText();
+  retryTick = setInterval(() => {
+    s.retryIn = Math.max(0, s.retryIn - 1);
+    if (s.mode === 'calibrate' && !s.auto) updateCalibText();
+  }, 1000);
+  retryTimer = setTimeout(() => {
+    clearInterval(retryTick);
+    s.retryIn = 0;
+    if (s.mode === 'calibrate' && !s.auto && !s.manualTouch) startAuto();
+  }, wait * 1000);
+}
+
+/**
  * Automatische Kalibrierung: Board im aktuellen Bild suchen. Klappt es, läuft
  * die Erkennung sofort los. Sonst bleibt die Kalibrierung von Hand (iPad oder hier).
  */
@@ -472,6 +527,7 @@ async function startAuto() {
     showMessage(`Board nicht automatisch erkannt: ${res.error}.`);
     send({ type: 'autocalib', ok: false, text: res.error });
     sendStatus();
+    scheduleAutoRetry();
   }
 }
 $('btn-done').addEventListener('click', () => {
@@ -484,6 +540,9 @@ $('btn-done').addEventListener('click', () => {
 /** auto: gleich automatisch kalibrieren (das iPad wartet dann, statt das Antippen anzubieten). */
 function startCalibration(auto = false) {
   s.mode = 'calibrate';
+  s.manualTouch = false;
+  s.retries = 0;
+  clearTimeout(retryTimer);
   if (auto) s.auto = 'Suche das Board …';
   const c = s.calib;
   s.draft = c && c.vw === video.videoWidth && c.vh === video.videoHeight ? c.points.map((p) => ({ ...p })) : [];
@@ -513,7 +572,9 @@ function updateCalibText() {
   $('btn-auto').disabled = !!s.auto;
   $('calib-text').innerHTML = s.auto ? `<b>Automatische Kalibrierung:</b> ${s.auto}`
     : n < 4
-    ? `${s.autoError ? '<b>Board nicht automatisch erkannt.</b> Nochmal mit „Automatisch“ (ganzes Board im Bild, Licht an) oder' : 'Mit „Automatisch“ kalibrieren oder'} am iPad im Kamera-Fenster „Von Hand“. Oder hier Punkt ${n + 1} von 4 antippen: Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Double-Rand.`
+    ? `${s.autoError ? `<b>Board nicht automatisch erkannt.</b> Die Kamera sucht von selbst weiter${s.retryIn ? ` (in ${s.retryIn} s)` : ''}. Sonst` : 'Mit „Automatisch“ kalibrieren oder'} am iPad im Kamera-Fenster „Von Hand“. Oder hier Punkt ${n + 1} von 4 antippen: Drahtkreuzung <b>${CALIB_POINTS[n].label}</b> am äußeren Double-Rand.`
+    : s.autoError && !s.manualTouch
+    ? `<b>Board gerade nicht zu sehen</b> (${s.autoError}). Das Gitter ist die alte Kalibrierung. Die Kamera sucht von selbst weiter, sobald das Board frei ist${s.retryIn ? ` (nächster Versuch in ${s.retryIn} s)` : ''}. Oder Punkte verschieben und <b>Fertig</b>.`
     : 'Passt das gelbe Gitter auf die Drähte? Punkte lassen sich verschieben. Dann <b>Fertig</b>.';
   drawMiniBoard();
 }
@@ -575,6 +636,8 @@ stage.addEventListener('pointerdown', (e) => {
   if (s.mode !== 'calibrate' || !video.videoWidth) return;
   e.preventDefault();
   pointerActive = true;
+  s.manualTouch = true; // von Hand am Werk: nicht mehr automatisch dazwischenfunken
+  clearTimeout(retryTimer);
   const p = toVideoPoint(e);
   // Vorhandenen Punkt in der Nähe verschieben, sonst neuen setzen.
   let best = null, bestD = 40 / p.f.k;
