@@ -459,3 +459,41 @@ export function placementHints(toImage, vw, vh) {
   }
   return hints;
 }
+
+/**
+ * Wo im Bild noch einmal genauer suchen? Steht das Handy weit weg, ist das
+ * Board im ganzen Bild (auf 960 px verkleinert) zu klein für alle Drähte.
+ * Aus den groben Funden (Bull oder Kreuzungen) wird ein Quadrat ums Board
+ * bestimmt, das dann in voller Auflösung abgesucht wird.
+ * Ergebnis { x, y, s } (Videopixel) oder null, wenn nichts Brauchbares da ist
+ * oder der Ausschnitt kaum kleiner als das ganze Bild wäre.
+ */
+export function refineRegion(dets, w, h, { minSide = 640 } = {}) {
+  if (!dets?.length) return null;
+  const bull = dets.filter((d) => d.cls === 0).sort((a, b) => b.score - a.score)[0];
+  const pts = dets.filter((d) => d.cls !== 0);
+  const med = (a) => { const s = [...a].sort((p, q) => p - q); return s[Math.floor(s.length / 2)]; };
+  const cx = bull ? bull.x : med(pts.map((d) => d.x));
+  const cy = bull ? bull.y : med(pts.map((d) => d.y));
+  // Radius: weiteste Kreuzung nahe am Board (Ausreißer weg), sonst ein Viertel der kurzen Seite.
+  const dist = pts.map((d) => Math.hypot(d.x - cx, d.y - cy)).sort((a, b) => a - b);
+  const near = dist.filter((d) => d < Math.min(w, h) * 0.6);
+  const r = near.length >= 4 ? near[Math.floor(near.length * 0.9)] : Math.min(w, h) / 4;
+  const side = Math.round(Math.min(Math.min(w, h), Math.max(minSide, r * 3)));
+  if (side > Math.min(w, h) * 0.9 && Math.max(w, h) / Math.min(w, h) < 1.2) return null;
+  const x = Math.round(Math.max(0, Math.min(w - side, cx - side / 2)));
+  const y = Math.round(Math.max(0, Math.min(h - side, cy - side / 2)));
+  return { x, y, s: side };
+}
+
+/** Grobe Suchfelder, wenn im ganzen Bild gar nichts gefunden wurde: Quadrate entlang der langen Seite. */
+export function searchTiles(w, h) {
+  const s = Math.min(w, h), long = Math.max(w, h);
+  const n = Math.max(1, Math.ceil((long - s) / (s / 2)) + 1);
+  const tiles = [];
+  for (let i = 0; i < n; i++) {
+    const o = n === 1 ? 0 : Math.round(((long - s) * i) / (n - 1));
+    tiles.push(w >= h ? { x: o, y: 0, s } : { x: 0, y: o, s });
+  }
+  return tiles;
+}

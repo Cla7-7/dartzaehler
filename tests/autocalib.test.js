@@ -193,3 +193,19 @@ test('placementHints: Board klein und oben -> Tipps, groß und mittig -> keine',
   const flat = [2.5, 0, 540, 0, -1, 960, 0, 0, 1];
   assert.ok(placementHints(flat, 1080, 1920).some((t) => t.includes('von unten')));
 });
+
+test('refineRegion: kleines Board weit oben im Hochkant-Bild -> Quadrat ums Board', async () => {
+  const { refineRegion, searchTiles } = await import('../autocalib.js');
+  const dets = [{ cls: 0, x: 900, y: 1000, score: 0.9 }];
+  for (let a = 0; a < 20; a++) dets.push({ cls: 1, x: 900 + 120 * Math.sin(a), y: 1000 + 100 * Math.cos(a), score: 0.5 });
+  dets.push({ cls: 1, x: 100, y: 3500, score: 0.3 }); // Ausreißer
+  const r = refineRegion(dets, 2160, 3840);
+  assert.equal(r.s, 640); // mindestens 640 px
+  assert.ok(r.x <= 900 - 120 && r.x + r.s >= 900 + 120 && r.y <= 900 && r.y + r.s >= 1100, JSON.stringify(r));
+  assert.equal(refineRegion([], 2160, 3840), null);
+  // Quadrate entlang der langen Seite, überlappend, bis zum Ende
+  const t = searchTiles(2160, 3840);
+  assert.equal(t[0].y, 0);
+  assert.equal(t.at(-1).y + t.at(-1).s, 3840);
+  assert.ok(t.every((q) => q.s === 2160 && q.x === 0));
+});
