@@ -24,6 +24,7 @@ HTML/CSS/JS ohne Build, PWA, GitHub Pages (https://cla7-7.github.io/dartzaehler/
 2. Projekt-Anweisung auf „Lies zuerst STAND.md und CLAUDE.md im Repo Cla7-7/dartzaehler.“ setzen.
 
 ## Live-Tests offen
+- Version 37: Findet die Kamera das Board, wenn das Handy weit weg steht (z. B. Sofa), und zoomt dann heran?
 - Version 36: Liefert das iPhone 4K (Rechenzeit, Wärme)? Zoomt Auto-Zoom jetzt weiter als 1,2x? Zeigt das iPad beim Kalibrieren das Board groß, passen die Tipps?
 - Eigene Ansage aufnehmen (Version 30) am iPad: Mikrofon-Freigabe, Qualität, Pausen beim Zusammensetzen („Triple“ + „20“).
 - Eigenes Soundpaket (Version 27) auf dem iPad: ZIP über die Dateien-App wählen, Ton nach erstem Tipp, Pausen zwischen den Clips.
@@ -47,6 +48,7 @@ Bilder nur für wenige Fehlerfälle ansehen.
 Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Ab Version 28 auch Accuracy/Recall im Spiel. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 17.12. Board auch weit weg finden (Fabians Foto: Handy auf dem Sofa, Board klein im Bild, „Bull nicht gefunden“): Auto-Kalibrierung sucht erst grob im ganzen Bild, dann im Quadrat ums Board in voller Auflösung (`refineRegion`); findet sie gar nichts, sucht sie Quadrate entlang der langen Bildseite ab (`searchTiles`). Danach zoomt Auto-Zoom wie bisher heran. Nachgestellt mit Fabians Board klein in einem 4K- und einem 1080p-Bild: vorher „Bull nicht gefunden“, jetzt 64 bzw. 45 Punkte, 1,6 bzw. 2,3 mm (Version 37).
 - 17.12. Zoom und Kalibrierbild nach Fabians Fotos (Board klein oben im Hochkant-Bild, Auto-Zoom blieb bei 1,2x): Kamera fordert 4K an (mehr Pixel im Board-Ausschnitt, falls das iPhone es liefert), Auto-Zoom misst am Zahlenring (200 mm, 2 % Rand) statt 220 mm/5 %, Surround darf angeschnitten sein. Das iPad bekommt zum Kalibrieren denselben Ausschnitt ums Board wie die Erkennung (`boardCrop`), Taste „Ganzes Bild“ als Rückfall. Unter dem Bild freiwillige Tipps zur Handy-Position (`placementHints`: klein, nicht mittig, sehr schräg); die Erkennung muss weiterhin ohne sie klappen (Version 36).
 - 17.12. Taste „⌂ Startseite“ oben in der Zähler-Übersicht führt zurück zu `start.html` (Kamera oder Zähler wählen) (Version 35).
 - 17.12. Alte Darts nicht mehr verwechseln: In der Ruhezeit sucht das Netz einmal alle Spitzen auf dem Board (`allTipsNet`), beim nächsten Wurf scheiden diese aus (≤10 px). Anlass: Fehler in Fabians Exporten liegen 2–11 cm daneben, mehrfach genau auf einem älteren Dart. Schneller ansagen: Netz sicher und weit vom Draht -> ein Bild statt drei. Nach dem Export fragt das iPad, ob die Bilder gelöscht werden sollen (Speicher) (Version 34).

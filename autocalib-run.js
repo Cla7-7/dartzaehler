@@ -4,7 +4,7 @@
 
 import {
   CROSS_SIZE, ORIENT_SIZE, letterbox, toTensorData, decodeCrossings, fitBoard,
-  warpForOrientation, argmax, applyOrientation, calibPointsFrom,
+  warpForOrientation, argmax, applyOrientation, calibPointsFrom, refineRegion, searchTiles,
 } from './autocalib.js';
 import { invertH } from './vision.js';
 
@@ -51,19 +51,46 @@ export async function autoCalibrate(source, w, h, onStep = () => {}) {
   fctx.drawImage(source, 0, 0, w, h);
   const rgba = fctx.getImageData(0, 0, w, h).data;
 
-  onStep('Suche Drähte …');
-  const lb = letterbox(w, h, CROSS_SIZE);
+  // Ausschnitt (Quadrat x, y, s in Videopixeln) auf 960 px bringen und Kreuzungen suchen.
   const sq = document.createElement('canvas');
   sq.width = CROSS_SIZE; sq.height = CROSS_SIZE;
   const sctx = sq.getContext('2d', { willReadFrequently: true });
-  sctx.fillStyle = 'rgb(114,114,114)';
-  sctx.fillRect(0, 0, CROSS_SIZE, CROSS_SIZE);
   sctx.imageSmoothingQuality = 'high';
-  sctx.drawImage(full, lb.dx, lb.dy, lb.nw, lb.nh);
-  const sqData = sctx.getImageData(0, 0, CROSS_SIZE, CROSS_SIZE).data;
-  const out = await run(m.crossings, m.ort, toTensorData(sqData, CROSS_SIZE), CROSS_SIZE);
-  const dets = decodeCrossings(out, lb);
-  const fit = fitBoard(dets);
+  const detect = async (r) => {
+    const rw = r ? r.s : w, rh = r ? r.s : h;
+    const lb = letterbox(rw, rh, CROSS_SIZE);
+    sctx.fillStyle = 'rgb(114,114,114)';
+    sctx.fillRect(0, 0, CROSS_SIZE, CROSS_SIZE);
+    sctx.drawImage(full, r ? r.x : 0, r ? r.y : 0, rw, rh, lb.dx, lb.dy, lb.nw, lb.nh);
+    const sqData = sctx.getImageData(0, 0, CROSS_SIZE, CROSS_SIZE).data;
+    const out = await run(m.crossings, m.ort, toTensorData(sqData, CROSS_SIZE), CROSS_SIZE);
+    const d = decodeCrossings(out, lb);
+    return r ? d.map((p) => ({ ...p, x: p.x + r.x, y: p.y + r.y })) : d;
+  };
+  const good = (f) => !f.error && f.used >= 30 && f.rms <= 4;
+
+  onStep('Suche Drähte …');
+  let dets = await detect(null);
+  let fit = fitBoard(dets);
+  // Board klein im Bild (Handy weit weg): im Ausschnitt ums Board in voller Auflösung nachsuchen.
+  // Nichts gefunden: erst grob in Quadraten entlang der langen Bildseite suchen.
+  let region = refineRegion(dets, w, h);
+  if (!region && !good(fit)) {
+    for (const t of searchTiles(w, h)) {
+      onStep('Suche das Board im ganzen Bild …');
+      const d = await detect(t);
+      const f = fitBoard(d);
+      if (good(f) && f.used > (fit.used || 0)) { dets = d; fit = f; }
+      region = refineRegion(d, w, h);
+      if (region) break;
+    }
+  }
+  if (region && (!good(fit) || region.s < Math.min(w, h) * 0.7)) {
+    onStep('Sehe genauer hin …');
+    const d = await detect(region);
+    const f = fitBoard(d);
+    if (good(f) && (!good(fit) || f.used >= fit.used * 0.9)) { dets = d; fit = f; }
+  }
   if (fit.error) return { error: fit.error, dets };
   if (fit.used < 30 || fit.rms > 4) return { error: `Board unsicher erkannt (${fit.used} Punkte, ${fit.rms.toFixed(1)} mm)`, dets };
 
