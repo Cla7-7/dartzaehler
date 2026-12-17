@@ -494,7 +494,7 @@ async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
     },
   }).catch(() => showToast('Speichern fehlgeschlagen', 'bust'));
   ui.trainCount = await training.countSamples().catch(() => ui.trainCount);
-  if (game && play(game).finished) refreshTrainNew();
+  if (game) refreshTrainNew(); // Zähler für „Training exportieren“ (auch mitten im Spiel)
   // Spiel korrigieren: falscher Wert oder gar kein Dart.
   const idx = sample.manual ? null : cameraDarts.get(sample.id); // von Hand eingetragen: Wert steht schon
   if (game && idx != null && idx < game.darts.length) {
@@ -865,6 +865,7 @@ function renderGame() {
       <span class="spacer"></span>
       ${reviewer.count && !reviewer.isOpen ? `<button class="btn small primary" data-action="open-review">Spitzen markieren (${reviewer.count})</button>` : ''}
       ${announcer.available ? `<button class="btn small" data-action="open-speech" aria-label="Sprachansage einstellen">Ansage: ${SPEECH_LABEL[speech]}</button>` : ''}
+      ${midGameExport()}
       <button class="btn small" data-action="open-camera">Kamera${cameraBadge()}</button>
       <button class="btn small" data-action="open-history" ${game.darts.length ? '' : 'disabled'}>Verlauf / Korrigieren</button>
       <button class="btn small ghost" data-action="open-abort">Spiel beenden</button>
@@ -1115,6 +1116,17 @@ function trainNote() {
       <button class="btn small primary" data-action="train-export-new">Exportieren</button>
       <button class="btn small ghost" data-action="train-skip">Überspringen</button>
     </div>`;
+}
+
+/**
+ * Training mitten im Spiel exportieren: Taste oben, sobald neue (markierte)
+ * Trainingsbilder da sind. Exportiert nur die neuen, danach kommt wie immer
+ * die Frage, ob die Bilder vom iPad gelöscht werden sollen.
+ */
+function midGameExport() {
+  const n = ui.trainNew?.total || 0;
+  if (!game || !n || play(game).finished) return '';
+  return `<button class="btn small" data-action="train-export-new" title="Neue Trainingsbilder jetzt exportieren, das Spiel läuft weiter">Training exportieren (${n})</button>`;
 }
 
 /** Ergebnis-Fenster: Weiter-Tasten erst nach Export oder Überspringen. */
@@ -1420,6 +1432,7 @@ function exportBackup() {
 }
 
 render();
+if (game) refreshTrainNew(); // Nach Neuladen: Taste „Training exportieren“ wieder zeigen
 
 // Kamera-Verbindung wieder aufnehmen, wenn sie beim letzten Mal an war.
 if (settings.camera) startCameraLink();
