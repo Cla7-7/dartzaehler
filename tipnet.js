@@ -36,7 +36,7 @@ export function tipWindow(vw, vh, cx, cy) {
  * Ausgabe (1 x 5 x N: cx, cy, w, h, score) auswerten: beste Spitze nahe (px, py)
  * in Netz-Pixeln. Ergebnis { x, y, score } oder null.
  */
-export function pickTip(data, n, px, py, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null) {
+export function pickTip(data, n, px, py, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null, before = [], beforeRadius = 0) {
   let best = null;
   for (let i = 0; i < n; i++) {
     const score = data[4 * n + i];
@@ -48,6 +48,8 @@ export function pickTip(data, n, px, py, radius, minScore = 0.2, exclude = [], e
     if (cone && dist > cone.near && ((x - px) * cone.x + (y - py) * cone.y) / dist < cone.minCos) continue;
     // Spitzen von Darts, die schon stecken, nicht noch einmal nehmen.
     if (exclude.some((e) => Math.hypot(x - e.x, y - e.y) < excludeRadius)) continue;
+    // Spitzen, die schon VOR dem Wurf im Bild waren (alte Darts), auch nicht.
+    if (before.some((e) => Math.hypot(x - e.x, y - e.y) < beforeRadius)) continue;
     best = { x, y, score };
   }
   return best;
@@ -60,9 +62,45 @@ export function pickTip(data, n, px, py, radius, minScore = 0.2, exclude = [], e
  * cone = { x, y, minCos, near (Videopixel) }: Richtung, in der die Spitze liegen muss.
  * Ergebnis { x, y, score } in Videopixeln oder null.
  */
-export async function findTipNet(video, cx, cy, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null) {
+export async function findTipNet(video, cx, cy, radius, minScore = 0.2, exclude = [], excludeRadius = 0, cone = null, before = [], beforeRadius = 0) {
+  const res = await runNet(video, cx, cy);
+  if (!res) return null;
+  const { data, n, win, k } = res;
+  const toNet = (e) => ({ x: (e.x - win.x) * k, y: (e.y - win.y) * k });
+  const best = pickTip(data, n, NET_SIZE / 2, NET_SIZE / 2, radius * k, minScore, exclude.map(toNet), excludeRadius * k,
+    cone && { ...cone, near: cone.near * k }, before.map(toNet), beforeRadius * k);
+  if (!best) return null;
+  return { x: win.x + best.x / k, y: win.y + best.y / k, score: best.score };
+}
+
+/**
+ * Alle Spitzen (Videopixel) im Umkreis, z. B. im Bild VOR dem Wurf: das sind
+ * Darts, die schon steckten. Die Spitze des neuen Darts darf keine davon sein.
+ */
+export async function allTipsNet(source, cx, cy, radius, minScore = 0.3) {
+  const res = await runNet(source, cx, cy);
+  if (!res) return [];
+  const { data, n, win, k } = res;
+  return listTips(data, n, NET_SIZE / 2, NET_SIZE / 2, radius * k, minScore)
+    .map((t) => ({ x: win.x + t.x / k, y: win.y + t.y / k, score: t.score }));
+}
+
+/** Alle Kandidaten über minScore im Umkreis (Netz-Pixel), stärkste zuerst. */
+export function listTips(data, n, px, py, radius, minScore = 0.3) {
+  const out = [];
+  for (let i = 0; i < n; i++) {
+    const score = data[4 * n + i];
+    if (score < minScore) continue;
+    const x = data[i], y = data[n + i];
+    if (Math.hypot(x - px, y - py) <= radius) out.push({ x, y, score });
+  }
+  return out.sort((a, b) => b.score - a.score);
+}
+
+/** Netz auf dem 640er Fenster um (cx, cy) ausführen. source: Video oder Canvas. */
+async function runNet(video, cx, cy) {
   const { ort, session } = await loadTipNet();
-  const vw = video.videoWidth, vh = video.videoHeight;
+  const vw = video.videoWidth || video.width, vh = video.videoHeight || video.height;
   const win = tipWindow(vw, vh, cx, cy);
   const k = NET_SIZE / win.side; // Videopixel -> Netzpixel
   const c = document.createElement('canvas');
@@ -85,9 +123,5 @@ export async function findTipNet(video, cx, cy, radius, minScore = 0.2, exclude 
   }
   const out = await session.run({ [session.inputNames[0]]: new ort.Tensor('float32', input, [1, 3, NET_SIZE, NET_SIZE]) });
   const t = out[session.outputNames[0]];
-  const n = t.dims[2];
-  const skip = exclude.map((e) => ({ x: (e.x - win.x) * k, y: (e.y - win.y) * k }));
-  const best = pickTip(t.data, n, NET_SIZE / 2, NET_SIZE / 2, radius * k, minScore, skip, excludeRadius * k, cone && { ...cone, near: cone.near * k });
-  if (!best) return null;
-  return { x: win.x + best.x / k, y: win.y + best.y / k, score: best.score };
+  return { data: t.data, n: t.dims[2], win, k };
 }
