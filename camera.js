@@ -19,7 +19,7 @@ import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
 import { zoomFactorFor, boardCrop, placementHints } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
-import { loadTipNet, findTipNet, allTipsNet } from './tipnet.js';
+import { loadTipNet, findTipNet, allTipsNet, setBoardSize } from './tipnet.js';
 import { pickChoices } from './ask.js';
 
 const $ = (id) => document.getElementById(id);
@@ -286,12 +286,25 @@ async function recalibrateInRun() {
   r.recalibrating = true;
   renderHits();
   showMessage('Kamera wurde bewegt. Zählen pausiert, kalibriere neu …');
-  send({ type: 'moved' });
+  send({ type: 'moved', text: 'Kamera wurde bewegt' });
   const vw = video.videoWidth, vh = video.videoHeight;
   let res;
   try { res = await autoCalibrate(video, vw, vh); } catch (e) { res = { error: e.message }; }
   if (s.run !== r) return; // inzwischen von Hand kalibriert
   r.recalibrating = false;
+  const old = s.calib;
+  if (res.points && video.videoWidth === vw && old?.vw === vw && old?.vh === vh
+    && calibShift(res.points, old.points) <= SAME_CALIB * boardDiameter(calibrate(old.points).toImage)) {
+    // Fehlalarm (z. B. jemand stand beim Ziehen vor dem Board): alte Kalibrierung
+    // und laufende Erkennung behalten, nur den Abdruck erneuern.
+    r.paused = false;
+    if (r.print) { r.print.ref = grabPrint(r.print.region); r.print.moved = 0; }
+    s.recalTries = 0;
+    renderHits();
+    showMessage('Lage unverändert, es geht weiter.');
+    send({ type: 'autocalib', ok: true, again: true, same: true, text: 'Lage unverändert' });
+    return;
+  }
   if (res.points && video.videoWidth === vw) {
     s.calib = { points: res.points.map((p) => ({ ...p })), vw, vh, zoom: currentZoom(), auto: true };
     s.draft = res.points;
@@ -332,16 +345,36 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Wächter: Kamerabild steht still ----------
 // Safari hält das Kamerabild manchmal an (Hintergrund, Speicher, Hitze). Dann
-// kommt kein neues Bild mehr, und Kalibrieren klappt nicht. Steht das Bild
-// länger als STALL_MS, wird die Kamera neu gestartet (und kalibriert sich neu).
-const STALL_MS = 8000;
-let lastVideoTime = -1, lastVideoChange = Date.now(), restarting = false;
+// kommt kein neues Bild mehr, und Kalibrieren klappt nicht. Seit Version 41
+// vorsichtiger (Version 40 hat sich 5–7 Mal pro Spiel neu kalibriert):
+// Lebenszeichen sind neue Videobilder (requestVideoFrameCallback), eine
+// laufende Videozeit ODER sich ändernde Pixel in der Erkennung. Erst wenn alle
+// STALL_MS lang schweigen, wird play() versucht, dann die Kamera neu gestartet.
+// Danach geht es mit der alten Kalibrierung weiter, wenn das Board noch an
+// derselben Stelle ist (kein neues Kalibrieren, kein Zoomen).
+const STALL_MS = 15000;
+const STALL_PLAY_MS = 5000; // nach play() so lange warten, bevor neu gestartet wird
+let lastVideoTime = -1, lastAlive = Date.now(), lastTick = Date.now(), restarting = false, playTried = false;
+const alive = () => { lastAlive = Date.now(); playTried = false; };
+function watchFrames() {
+  video.requestVideoFrameCallback?.(() => { alive(); watchFrames(); });
+}
+watchFrames();
 setInterval(() => {
-  if (s.source !== 'camera' || document.hidden || restarting || s.auto) { lastVideoChange = Date.now(); return; }
+  const now = Date.now();
+  const late = now - lastTick > 6000; // Seite war blockiert (Netz rechnet): kein Standbild
+  lastTick = now;
+  if (late || s.source !== 'camera' || document.hidden || restarting || s.auto || s.run?.recalibrating) { alive(); return; }
   const t = video.currentTime;
-  if (t !== lastVideoTime) { lastVideoTime = t; lastVideoChange = Date.now(); return; }
+  if (t !== lastVideoTime) { lastVideoTime = t; alive(); return; }
   const ended = s.track?.readyState === 'ended';
-  if (!ended && Date.now() - lastVideoChange < STALL_MS) return;
+  if (!ended && now - lastAlive < STALL_MS) return;
+  if (!ended && !playTried) {
+    playTried = true;
+    video.play().catch(() => {});
+    lastAlive = now - STALL_MS + STALL_PLAY_MS;
+    return;
+  }
   restartCamera(ended ? 'Kamera beendet' : 'Kamerabild stand still');
 }, 2000);
 
@@ -350,10 +383,12 @@ async function restartCamera(why) {
   console.debug('[Kamera] Neustart:', why);
   showMessage(`${why}, starte die Kamera neu …`);
   send({ type: 'moved', text: why });
+  // Lief die Erkennung, danach mit derselben Kalibrierung weitermachen, falls das Board noch passt.
+  s.resume = s.mode === 'run' && s.run?.print ? { ref: s.run.print.ref } : null;
   stopRun();
   try { s.track?.stop(); } catch { /* egal */ }
   await startCamera();
-  lastVideoChange = Date.now();
+  alive();
   restarting = false;
 }
 
@@ -365,6 +400,19 @@ function afterVideoReady() {
   // Testvideos behalten die gespeicherte Kalibrierung.
   const c = s.calib;
   const fits = c && c.vw === video.videoWidth && c.vh === video.videoHeight && c.points?.length === 4;
+  const resume = s.resume;
+  s.resume = null;
+  if (fits && resume && s.source === 'camera') {
+    // Nach einem Neustart durch den Wächter: alte Kalibrierung weiterverwenden.
+    // Die Lagekontrolle vergleicht gleich mit dem Abdruck von vorher und
+    // kalibriert nur neu, wenn sich das Bild wirklich verschoben hat.
+    startRun();
+    if (s.run?.print) { s.run.print.ref = resume.ref; s.run.print.moved = 0; }
+    scheduleDrift(3000);
+    showMessage('Kamera läuft wieder, alte Kalibrierung.');
+    send({ type: 'autocalib', ok: true, again: true, same: true, text: 'Neustart, alte Kalibrierung' });
+    return;
+  }
   if (fits && s.source === 'file') startRun();
   else startCalibration(true);
 }
@@ -691,6 +739,7 @@ function startRun() {
   const model = dartDirectionModel(cal.toImage, (vw / 2 - x0) * scale, (vh / 2 - y0) * scale);
   const direction = model ? (x, y) => { const b = applyH(cal.toBoard, x, y); return model(b.x, b.y); } : null;
   const roi = boardMask(cal.toBoard, pw, ph, 205);
+  setBoardSize(boardDiameter(full.toImage)); // Netz-Fenster passend zur Board-Größe im Bild
   proc.width = pw; proc.height = ph;
   const ctx = proc.getContext('2d', { willReadFrequently: true });
   const detector = new DartDetector(pw, ph, roi, { channels: 3, threshold: s.threshold, direction, acceptCompact: true });
@@ -726,6 +775,23 @@ function startRun() {
   driftTimer = setInterval(() => { if (s.run && !s.run.detector.changing) checkDrift(); }, 15000);
 }
 
+/** Durchmesser des Double-Rings (340 mm) in Videopixeln, Mittel zweier Achsen. */
+function boardDiameter(toImage) {
+  const at = (a) => applyH(toImage, 170 * Math.sin(a), 170 * Math.cos(a));
+  const d = (a) => { const p = at(a), q = at(a + Math.PI); return Math.hypot(p.x - q.x, p.y - q.y); };
+  return (d(0) + d(Math.PI / 2)) / 2;
+}
+
+/** Größte Verschiebung (Videopixel) zwischen zwei Sätzen der 4 Kalibrierpunkte. */
+function calibShift(a, b) {
+  if (!a || !b || a.length !== b.length) return Infinity;
+  return Math.max(...a.map((p, i) => Math.hypot(p.x - b[i].x, p.y - b[i].y)));
+}
+// Neu kalibriert, aber höchstens so weit (Anteil am Board-Durchmesser, ca. 3 mm)
+// verschoben: Handy stand still, einfach weiterzählen, ohne die Erkennung neu
+// zu starten (sonst gehen die nächsten Darts verloren).
+const SAME_CALIB = 0.01;
+
 function stopRun() {
   if (s.run?.timer) clearTimeout(s.run.timer);
   clearTimeout(s.run?.driftCheck);
@@ -755,6 +821,10 @@ function loop() {
   if (video.readyState >= 2) {
     r.ctx.drawImage(video, r.crop.x0, r.crop.y0, r.crop.cw, r.crop.ch, 0, 0, r.pw, r.ph);
     const data = r.ctx.getImageData(0, 0, r.pw, r.ph).data;
+    // Lebenszeichen für den Wächter: Kamerarauschen ändert immer ein paar Pixel.
+    let sum = 0;
+    for (let i = 0; i < data.length; i += 4 * 97) sum = (sum * 31 + data[i] + data[i + 1]) | 0;
+    if (sum !== r.pixelSum) { r.pixelSum = sum; alive(); }
     toPlanar(data, r.pw, r.ph, r.planes);
     blurPlanes(r.planes, r.pw, r.ph, 3, r.blurred);
     const ev = r.detector.process(r.blurred, t0);

@@ -579,12 +579,14 @@ function onCameraMessage(msg, reply) {
   }
   if (msg.type === 'moved') {
     const why = typeof msg.text === 'string' ? msg.text.slice(0, 60) : 'Kamera wurde bewegt';
+    logCameraEvent('pause', why);
     showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}${why}. Zählen pausiert, sie kalibriert sich neu …`);
     return;
   }
   if (msg.type === 'autocalib') {
     const name = ui.cams.size > 1 ? `${camName(camId)}: ` : '';
-    showToast(msg.ok ? `${name}${msg.again ? 'Neu kalibriert, es wird wieder gezählt.' : 'Board automatisch kalibriert.'}` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
+    logCameraEvent(!msg.ok ? 'nicht-gefunden' : msg.same ? 'weiter' : 'kalibriert', typeof msg.text === 'string' ? msg.text.slice(0, 60) : '');
+    showToast(msg.ok ? `${name}${msg.same ? 'Lage unverändert, es wird wieder gezählt.' : msg.again ? 'Neu kalibriert, es wird wieder gezählt.' : 'Board automatisch kalibriert.'}` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
     // Ergebnis zum Nachsehen zeigen: Standbild mit dem gelben Gitter.
     if (msg.ok && !msg.again && !reviewer.isOpen && (!calibrator.isOpen || calibrator.cam === msg.cam)) {
       if (calibrator.isOpen) calibrator.close();
@@ -639,6 +641,16 @@ function applyCameraDart(item, chosen) {
     training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen });
   }
   answer(chosen ? 'nachgefragt' : '');
+}
+
+/**
+ * Kamera-Ereignis im Spiel merken (Pause, neu kalibriert, Neustart …): landet
+ * im Export bei den Kamera-Darts, `tools/summary.py` zählt es. So lässt sich
+ * nachprüfen, wie oft und warum die Kamera im Spiel pausiert.
+ */
+function logCameraEvent(event, text) {
+  if (ui.screen !== 'game' || !game || play(game).finished) return;
+  training.logCameraDart({ time: Date.now(), event, text });
 }
 
 function finishAndCommit() {

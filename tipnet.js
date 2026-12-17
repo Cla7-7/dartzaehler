@@ -26,9 +26,25 @@ export function loadTipNet() {
   return loading;
 }
 
+// Fenster relativ zur Board-Größe: das Board (Double-Ring) soll im Netz immer
+// gleich groß erscheinen, egal wie weit weg das Handy steht oder wie weit es
+// zoomt. Nachgerechnet an Fabians Exporten vom 17.12.: Mit Version 40 war das
+// Board ca. 30 % kleiner im Bild (646 statt 780–930 Videopixel), mit festem
+// Fenster traf das Netz 20 von 101 Spitzen, mit 2,2 x Board-Durchmesser 29.
+// Bei Version 37 (großes Board) ändert sich nichts (2,2 x D ≈ altes Fenster).
+export const WIN_PER_BOARD = 2.2;
+let boardPx = 0; // Durchmesser Double-Ring in Videopixeln (0 = unbekannt)
+
+/** Board-Durchmesser (Double-Ring, Videopixel) für die Fenstergröße setzen; 0 = altes festes Fenster. */
+export function setBoardSize(diameterPx) {
+  boardPx = Number.isFinite(diameterPx) && diameterPx > 0 ? diameterPx : 0;
+}
+
 /** Fenster im Video (Videopixel), das dem 640er Netz-Eingang entspricht. */
-export function tipWindow(vw, vh, cx, cy) {
-  const side = (NET_SIZE * Math.max(vw, vh)) / TRAIN_SIZE;
+export function tipWindow(vw, vh, cx, cy, board = boardPx) {
+  const side = board > 0
+    ? Math.min(Math.max(vw, vh), Math.max(NET_SIZE, WIN_PER_BOARD * board))
+    : (NET_SIZE * Math.max(vw, vh)) / TRAIN_SIZE;
   return { x: cx - side / 2, y: cy - side / 2, side };
 }
 
