@@ -18,6 +18,8 @@ export class Calibrator {
     this.drag = null; // { index, pointer: {x,y} }
     this.auto = null; // Text, wenn die Kamera sich selbst kalibriert hat
     this.dirty = false; // Punkte von Hand verändert
+    this.full = false; // ganzes Kamerabild statt nur Board-Ausschnitt
+    this.crop = null; // Ausschnitt des aktuellen Standbilds im Video
   }
 
   get isOpen() { return !!this.el; }
@@ -39,6 +41,10 @@ export class Calibrator {
     if (this.cam && frame.cam && frame.cam !== this.cam) return; // Bild einer anderen Kamera
     const img = new Image();
     img.onload = () => {
+      // Ausschnitt geändert (ganzes Bild <-> nur Board): gesetzte Punkte mitnehmen.
+      const crop = cropOf(frame);
+      if (this.points.length && this.crop) this.points = moveToCrop(this.points, this.crop, crop);
+      this.crop = crop;
       this.frame = { ...frame, img };
       if (!this.points.length && frame.points?.length === 4) this.points = frame.points.map((p) => ({ ...p }));
       this.open();
@@ -59,10 +65,12 @@ export class Calibrator {
             <p class="muted calib-text" style="margin:0"></p>
           </div>
         </div>
+        <div class="calib-hints" hidden></div>
         <div class="review-wrap"><canvas class="review-canvas calib-canvas"></canvas><p class="muted calib-wait">Warte auf das Bild vom iPhone …</p></div>
         <div class="row">
           <button class="btn ghost" data-cb="close">Abbrechen</button>
           <button class="btn" data-cb="snap">Neues Bild</button>
+          <button class="btn" data-cb="full">Ganzes Bild</button>
           <button class="btn" data-cb="auto">Automatisch</button>
           <button class="btn" data-cb="undo">Letzten Punkt löschen</button>
           <span class="spacer"></span>
@@ -78,11 +86,12 @@ export class Calibrator {
       const a = b.dataset.cb;
       if (a === 'close') this.close();
       else if (a === 'auto') { const cam = this.cam; this.close(); this.onAuto?.(cam); }
-      else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(this.cam); }
+      else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(this.cam, this.full); }
+      else if (a === 'full') { this.full = !this.full; this.frame = null; this.render(); this.onSnap(this.cam, this.full); }
       else if (a === 'undo') { this.points.pop(); this.dirty = true; this.render(); }
       else if (a === 'send' && this.auto !== null && !this.dirty) this.close(); // automatische Kalibrierung passt
       else if (a === 'send' && this.points.length === 4 && this.frame) {
-        this.onSend(this.points, this.frame.w, this.frame.h, this.cam);
+        this.onSend(this.points, this.frame.w, this.frame.h, this.cam, this.frame.crop);
         this.close();
       }
     });
@@ -133,8 +142,14 @@ export class Calibrator {
         ? `<b>Punkt ${n + 1} von 4:</b> Tippe auf die Stelle, wo der Draht <b>${CALIB_POINTS[n].label}</b> auf den äußeren Draht des Double-Rings trifft (roter Punkt im Schema).`
         : 'Liegt das gelbe Gitter auf den Drähten des Boards? Punkte kannst du mit dem Finger verschieben. Dann <b>Übernehmen</b>.';
     this.el.querySelector('[data-cb="send"]').disabled = !(this.frame && n === 4);
+    this.el.querySelector('[data-cb="full"]').textContent = this.full ? 'Nur Board' : 'Ganzes Bild';
     this.el.querySelector('[data-cb="send"]').textContent = this.auto !== null && !this.dirty ? 'Passt' : 'Übernehmen';
     this.el.querySelector('[data-cb="undo"]').disabled = !n;
+    // Freiwillige Tipps zur Handy-Position (die Erkennung klappt auch ohne).
+    const hints = this.frame && Array.isArray(this.frame.hints) ? this.frame.hints.filter((t) => typeof t === 'string').slice(0, 3) : [];
+    const hb = this.el.querySelector('.calib-hints');
+    hb.hidden = !hints.length;
+    hb.innerHTML = hints.length ? `<b>Tipp fürs nächste Aufstellen</b> (freiwillig):<ul>${hints.map((t) => `<li>${esc(t)}</li>`).join('')}</ul>` : '';
     this.el.querySelector('.calib-wait').hidden = !!this.frame;
     this.canvas.hidden = !this.frame;
     if (!this.frame) return;
@@ -188,7 +203,23 @@ export class Calibrator {
     this.el = null;
     this.frame = null;
     this.points = [];
+    this.crop = null;
+    this.full = false;
     this.drag = null;
     this.onClose?.();
   }
 }
+
+/** Wo liegt das Standbild im Video? x_video = x0 + x_bild / k. */
+export function cropOf(frame) {
+  const c = frame.crop;
+  if (c && [c.x0, c.y0, c.k].every(Number.isFinite) && c.k > 0) return { x0: c.x0, y0: c.y0, k: c.k };
+  return { x0: 0, y0: 0, k: frame.vw ? frame.w / frame.vw : 1 };
+}
+
+/** Punkte von einem Standbild-Ausschnitt in einen anderen umrechnen. */
+export function moveToCrop(points, from, to) {
+  return points.map((p) => ({ x: (from.x0 + p.x / from.k - to.x0) * to.k, y: (from.y0 + p.y / from.k - to.y0) * to.k }));
+}
+
+const esc = (t) => t.replace(/[&<>"]/g, (ch) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' })[ch]);

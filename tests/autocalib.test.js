@@ -155,3 +155,41 @@ test('zoomFactorFor raw: angeschnittenes Board meldet Werte unter 1', async () =
   assert.ok(zoomFactorFor(big, 1000, 1000, { raw: true }) < 1);
   assert.equal(zoomFactorFor(big, 1000, 1000), 1);
 });
+
+test('boardCrop: Ausschnitt ums Board, am Bildrand geklemmt', async () => {
+  const { boardCrop } = await import('../autocalib.js');
+  // 1 mm = 0,5 px, Board mitten im 1000 x 1000-Bild: 225 mm = 112,5 px, plus 25 % Rand
+  const mid = [0.5, 0, 500, 0, -0.5, 500, 0, 0, 1];
+  const c = boardCrop(mid, 1000, 1000);
+  assert.ok(Math.abs(c.cw - 338) <= 2 && Math.abs(c.x0 - 331) <= 2, JSON.stringify(c));
+  // Board oben am Rand (Handy angelehnt, hochkant): oben bei 0 abgeschnitten
+  const top = [0.5, 0, 500, 0, -0.5, 100, 0, 0, 1];
+  const t = boardCrop(top, 1000, 2000);
+  assert.equal(t.y0, 0);
+  assert.ok(t.ch < 300);
+});
+
+test('Kalibrier-Standbild: Punkte zwischen ganzem Bild und Board-Ausschnitt umrechnen', async () => {
+  const { cropOf, moveToCrop } = await import('../calib.js');
+  const full = cropOf({ w: 720, vw: 1440 }); // ganzes Bild, halbe Größe
+  const board = cropOf({ w: 1280, vw: 1440, crop: { x0: 200, y0: 100, k: 2 } });
+  const p = [{ x: 300, y: 150 }]; // Video 600/300
+  const q = moveToCrop(p, full, board);
+  assert.deepEqual(q, [{ x: 800, y: 400 }]);
+  assert.deepEqual(moveToCrop(q, board, full), p);
+});
+
+test('placementHints: Board klein und oben -> Tipps, groß und mittig -> keine', async () => {
+  const { placementHints } = await import('../autocalib.js');
+  // 1080 x 1920 hochkant, 1 mm = 0,6 px, Board oben (wie bei Fabian)
+  const top = [0.6, 0, 540, 0, -0.6, 400, 0, 0, 1];
+  const h = placementHints(top, 1080, 1920);
+  assert.ok(h.some((t) => t.includes('näher am Board')), h.join(' | '));
+  assert.ok(h.some((t) => t.includes('oben im Bild')), h.join(' | '));
+  // 1 mm = 2,5 px mittig: passt
+  const ok = [2.5, 0, 540, 0, -2.5, 960, 0, 0, 1];
+  assert.deepEqual(placementHints(ok, 1080, 1920), []);
+  // stark von unten gestaucht
+  const flat = [2.5, 0, 540, 0, -1, 960, 0, 0, 1];
+  assert.ok(placementHints(flat, 1080, 1920).some((t) => t.includes('von unten')));
+});

@@ -537,8 +537,8 @@ function touchCam(id) {
 }
 
 const calibrator = new Calibrator({
-  onSnap: (cam) => cameraLink?.send({ type: 'snap', to: cam || undefined }),
-  onSend: (points, w, h, cam) => cameraLink?.send({ type: 'calib', points, w, h, to: cam || undefined }),
+  onSnap: (cam, full) => cameraLink?.send({ type: 'snap', full: !!full, to: cam || undefined }),
+  onSend: (points, w, h, cam, crop) => cameraLink?.send({ type: 'calib', points, w, h, crop, to: cam || undefined }),
   onClose: () => render(),
   onAuto: (cam) => { if (cameraLink?.send({ type: 'autocalib', to: cam || undefined })) showToast('Kamera sucht das Board …'); },
   camName: (cam) => (ui.cams.size > 1 && cam ? camName(cam) : ''),
