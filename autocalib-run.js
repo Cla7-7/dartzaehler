@@ -57,6 +57,8 @@ export async function autoCalibrate(source, w, h, onStep = () => {}) {
   const sctx = sq.getContext('2d', { willReadFrequently: true });
   sctx.imageSmoothingQuality = 'high';
   const detect = async (r) => {
+    // Kurz Luft lassen, damit die Seite zwischen den Netz-Läufen Nachrichten (z. B. „Neues Bild“) annimmt.
+    await new Promise((res) => setTimeout(res, 0));
     const rw = r ? r.s : w, rh = r ? r.s : h;
     const lb = letterbox(rw, rh, CROSS_SIZE);
     sctx.fillStyle = 'rgb(114,114,114)';

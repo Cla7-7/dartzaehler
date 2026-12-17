@@ -399,8 +399,9 @@ const askQueue = new AskQueue({
 const cameraDarts = new Map();
 
 const reviewer = new Reviewer((sample, tip) => {
-  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel.
-  if (sample && !(sample.manual && !tip)) saveTrainingSample(sample, tip);
+  // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel
+  // (außer mit Problem-Notiz, die soll in den Export).
+  if (sample && (!(sample.manual && !tip) || sample.note)) saveTrainingSample(sample, tip);
   // Zwei Kameras: die markierte Spitze in die Ansicht der anderen Kamera übertragen.
   const partner = sample?.partner;
   if (partner) {
@@ -484,6 +485,7 @@ async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
       cam: sample.cam || null,
       replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
       manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
+      note: sample.note || null, // „Problem melden“ beim Markieren: Freitext (Kamera hing …)
       cameraLabel: sample.cameraLabel || null,
       camVersion: sample.camVersion || null, // Version der Kamera-Seite beim Wurf
       appVersion: versionOf(import.meta.url),
@@ -576,7 +578,8 @@ function onCameraMessage(msg, reply) {
     return;
   }
   if (msg.type === 'moved') {
-    showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}Kamera wurde bewegt. Zählen pausiert, sie kalibriert sich neu …`);
+    const why = typeof msg.text === 'string' ? msg.text.slice(0, 60) : 'Kamera wurde bewegt';
+    showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}${why}. Zählen pausiert, sie kalibriert sich neu …`);
     return;
   }
   if (msg.type === 'autocalib') {
@@ -1073,7 +1076,7 @@ function renderDeleteAsk() {
   return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="del-title">
     <div class="dialog narrow">
       <h2 id="del-title">Exportierte Bilder vom iPad löschen?</h2>
-      <p class="muted" style="margin:0">Der Export ist gespeichert. Die ${ui.trainCount ?? ''} Trainingsbilder auf diesem iPad brauchen Platz (etwa 250 KB pro Bild). Lösche sie erst, wenn die ZIP-Datei sicher angekommen ist.</p>
+      <p class="muted" style="margin:0">${ui.askDelete === 'unsicher' ? '<b>Der Export wurde abgebrochen oder ist fehlgeschlagen.</b> Prüfe, ob die ZIP-Datei angekommen ist (z. B. in der Dateien-App); sonst behalten und nochmal exportieren.' : 'Der Export ist gespeichert.'} Die ${ui.trainCount ?? ''} Trainingsbilder auf diesem iPad brauchen Platz (etwa 250 KB pro Bild). Lösche sie erst, wenn die ZIP-Datei sicher angekommen ist.</p>
       <div class="row"><span class="spacer"></span>
         <button class="btn" data-action="delete-keep">Behalten</button>
         <button class="btn primary" data-action="delete-yes">Vom iPad löschen</button>
@@ -1125,7 +1128,16 @@ async function exportTraining(onlyNew = false) {
   const name = `dart-training-${new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-')}.zip`;
   const file = new File([blob], name, { type: 'application/zip' });
   if (navigator.canShare?.({ files: [file] })) {
-    try { await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' }); markExported(); return; } catch { return; /* abgebrochen */ }
+    try {
+      await navigator.share({ files: [file], title: 'Dart-Trainingsdaten' });
+      markExported();
+      return;
+    } catch (e) {
+      // Abgebrochen oder Speichern fehlgeschlagen: Ob die Datei angekommen ist,
+      // weiß nur Fabian. Löschen trotzdem anbieten, mit Hinweis, erst zu prüfen.
+      if (e?.name === 'AbortError') { ui.askDelete = 'unsicher'; render(); return; }
+      // Sonst (z. B. NotAllowedError, weil das Packen zu lange dauerte): normal herunterladen.
+    }
   }
   markExported();
   const a = document.createElement('a');
@@ -1323,8 +1335,8 @@ app.addEventListener('click', (e) => {
       // Alle Kameras gemeinsam ein- bzw. ausschalten.
       cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
       return;
-    case 'train-export': exportTraining(); return;
-    case 'train-export-new': exportTraining(true); return;
+    case 'train-export': exportTraining().catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;
+    case 'train-export-new': exportTraining(true).catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;
     case 'delete-keep': ui.askDelete = false; break;
     case 'delete-yes': ui.askDelete = false; training.clearSamples().then(() => { ui.trainCount = 0; render(); }); return;

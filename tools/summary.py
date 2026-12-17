@@ -39,6 +39,11 @@ print('Im Spiel von Hand:', dict(man) or 'nichts')
 for s in darts:
     if s.get('manual'):
         print(f'  {s["manual"]}: {s.get("cameraLabel") or "–"} -> {s.get("label")}  ({s["file"]})')
+notes = [s for s in samples if s.get('note')]
+if notes:
+    print(f'Gemeldete Probleme ({len(notes)}, beim Training auslassen):')
+    for s in notes:
+        print(f'  {day(s["time"])}: {s["note"]}  ({s["file"]})')
 fields = collections.Counter(base(s.get('label')) for s in darts)
 print('Felder:', ', '.join(f'{k} {v}' for k, v in fields.most_common()))
 problems = collections.Counter(base(s.get('label')) for s in darts if s.get('manual') or s not in ok)
