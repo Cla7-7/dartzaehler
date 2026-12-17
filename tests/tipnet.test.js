@@ -54,3 +54,23 @@ test('pickTip mit Richtung: nur Spitzen in Dart-Richtung', () => {
   const t = pickTip(data, n, 320, 320, 200, 0.2, [], 0, { x: 0, y: 1, minCos: 0.95, near: 10 });
   assert.equal(t.y, 450);
 });
+
+test('pickTip überspringt Spitzen, die schon vor dem Wurf da waren', () => {
+  const n = 2;
+  // Spalten cx, cy, w, h, score: alter Dart (sicherer) und neuer Dart
+  const cols = [[320, 320, 16, 16, 0.9], [340, 330, 16, 16, 0.6]];
+  const data = new Float32Array(5 * n);
+  cols.forEach((c, i) => c.forEach((v, j) => { data[j * n + i] = v; }));
+  assert.equal(pickTip(data, n, 320, 320, 100).x, 320);
+  const t = pickTip(data, n, 320, 320, 100, 0.2, [], 0, null, [{ x: 321, y: 319 }], 8);
+  assert.equal(t.x, 340);
+});
+
+test('listTips liefert alle Kandidaten, stärkste zuerst', async () => {
+  const { listTips } = await import('../tipnet.js');
+  const n = 3;
+  const cols = [[100, 100, 8, 8, 0.4], [300, 300, 8, 8, 0.8], [600, 600, 8, 8, 0.9]];
+  const data = new Float32Array(5 * n);
+  cols.forEach((c, i) => c.forEach((v, j) => { data[j * n + i] = v; }));
+  assert.deepEqual(listTips(data, n, 320, 320, 320, 0.3).map((t) => t.x), [300, 100]);
+});

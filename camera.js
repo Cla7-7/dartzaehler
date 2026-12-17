@@ -19,7 +19,7 @@ import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
 import { zoomFactorFor } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
-import { loadTipNet, findTipNet } from './tipnet.js';
+import { loadTipNet, findTipNet, allTipsNet } from './tipnet.js';
 import { pickChoices } from './ask.js';
 
 const $ = (id) => document.getElementById(id);
@@ -703,12 +703,13 @@ function loop() {
     }
     // Bild vom Board nach dem Ziehen (bzw. beim Start) merken: Vorher-Bild für
     // Darts, die die Kamera übersehen hat und die am iPad von Hand kommen.
-    if (ev?.type === 'reset') { r.needStart = true; r.visitHits = []; }
+    if (ev?.type === 'reset') { r.needStart = true; r.visitHits = []; r.beforeTips = []; }
     if (!ev && !r.detector.changing && (r.needStart || !r.visitStart)) {
       r.visitStart = Uint8ClampedArray.from(data);
       r.needStart = false;
     }
-    if (ev) { console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
+    if (ev) { r.beforeDirty = true; console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
+    else if (!r.detector.changing) precomputeBefore(r);
     drawRun();
   }
   const spent = performance.now() - t0;
@@ -727,6 +728,22 @@ const COMPACT_RADIUS = 220; // Suchradius um einen kurzen Fleck (etwa eine Dart-
 const COMPACT_CONE = 0.95; // Spitze höchstens ca. 18° neben der erwarteten Dart-Richtung
 const COMPACT_MIN_SCORE = 0.3; // kurzer Fleck: Netz muss sich sicherer sein
 const KNOWN_PX = 14; // so nah an einer schon erkannten Spitze: derselbe Dart
+
+// Darts, die schon stecken, in der Ruhezeit vorab suchen (Netz auf dem ganzen
+// Board, einmal nach jeder Änderung). Beim nächsten Wurf darf die Spitze keine
+// davon sein, das kostet beim Wurf selbst keine Zeit. Nur im Arbeitsspeicher.
+const BEFORE_MIN_SCORE = 0.3;
+const BEFORE_PX = 10; // so nah an einem schon steckenden Dart: das ist der alte
+function precomputeBefore(r) {
+  if (s.net !== 'bereit' || r.paused || r.beforePending || r.beforeDirty === false) return;
+  const c = applyH(r.cal.toImage, 0, 0); // Bull in Erkennungspixeln
+  const cx = c.x / r.scale + r.crop.x0, cy = c.y / r.scale + r.crop.y0;
+  const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920;
+  r.beforeDirty = false;
+  r.beforePending = allTipsNet(video, cx, cy, 600 * vscale, BEFORE_MIN_SCORE)
+    .then((tips) => { if (!r.beforeDirty) r.beforeTips = tips; }, () => { r.beforeDirty = true; })
+    .finally(() => { r.beforePending = null; });
+}
 
 /** Mittel mehrerer Netz-Funde (Median je Achse, robust gegen einen Ausreißer). */
 function averageTips(list) {
@@ -778,11 +795,19 @@ async function handleEventNow(ev) {
     const d = compact ? ev.info.dir : null;
     const cone = d ? { x: -d.x, y: -d.y, minCos: COMPACT_CONE, near: 10 * vscale } : null;
     const known = (r.visitHits || []).map(toVideo);
+    if (r.beforePending) await r.beforePending; // Netz rechnet gerade die alten Darts, kurz warten
+    const before = r.beforeTips || [];
     const found = [];
     for (let i = 0; i < NET_FRAMES && s.run === r; i++) {
       if (i) await new Promise((ok) => setTimeout(ok, 60));
-      const t = await findTipNet(video, vt.x, vt.y, radius, compact ? COMPACT_MIN_SCORE : 0.2, known, KNOWN_PX * vscale, cone).catch(() => null);
+      const t = await findTipNet(video, vt.x, vt.y, radius, compact ? COMPACT_MIN_SCORE : 0.2, known, KNOWN_PX * vscale, cone, before, BEFORE_PX * vscale).catch(() => null);
       if (t) found.push(t);
+      // Schnell ansagen: Netz sicher und weit weg vom Draht -> ein Bild reicht.
+      if (i === 0 && t && !compact && t.score >= NET_SURE) {
+        const p = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
+        const o = scoreOptions(r.cal.toBoard, p.x, p.y, TIP_PX_NET * vscale * r.scale);
+        if (o.length < 2 || o[1].share < ALT_MIN_SHARE / 2) break;
+      }
     }
     if (compact && found.length < 2) { console.debug('[Kamera] kurzer Fleck ohne Spitze verworfen'); return; }
     const t = averageTips(found);

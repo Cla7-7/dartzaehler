@@ -685,6 +685,7 @@ function render() {
   if (ui.screen === 'game' && game) app.innerHTML = renderGame();
   else if (ui.screen === 'players') app.innerHTML = renderPlayers();
   else app.innerHTML = renderSetup();
+  if (ui.askDelete) app.insertAdjacentHTML('beforeend', renderDeleteAsk());
   showTapFeedback();
 }
 
@@ -1062,7 +1063,22 @@ function refreshTrainNew() {
 function markExported() {
   store.saveSettings({ ...store.loadSettings(), trainingExportedAt: Date.now() });
   ui.trainNew = { total: 0, manual: 0 };
+  ui.askDelete = true; // Speicher am iPad: exportierte Bilder gleich löschen?
   render();
+}
+
+/** Nach dem Export: Bilder vom iPad löschen, damit der Speicher nicht unbemerkt wächst. */
+function renderDeleteAsk() {
+  return `<div class="overlay" role="dialog" aria-modal="true" aria-labelledby="del-title">
+    <div class="dialog narrow">
+      <h2 id="del-title">Exportierte Bilder vom iPad löschen?</h2>
+      <p class="muted" style="margin:0">Der Export ist gespeichert. Die ${ui.trainCount ?? ''} Trainingsbilder auf diesem iPad brauchen Platz (etwa 250 KB pro Bild). Lösche sie erst, wenn die ZIP-Datei sicher angekommen ist.</p>
+      <div class="row"><span class="spacer"></span>
+        <button class="btn" data-action="delete-keep">Behalten</button>
+        <button class="btn primary" data-action="delete-yes">Vom iPad löschen</button>
+      </div>
+    </div>
+  </div>`;
 }
 
 /**
@@ -1309,6 +1325,8 @@ app.addEventListener('click', (e) => {
     case 'train-export': exportTraining(); return;
     case 'train-export-new': exportTraining(true); return;
     case 'train-clear': ui.dialog = 'train-clear'; break;
+    case 'delete-keep': ui.askDelete = false; break;
+    case 'delete-yes': ui.askDelete = false; training.clearSamples().then(() => { ui.trainCount = 0; render(); }); return;
     case 'train-clear-yes': training.clearSamples().then(() => { ui.trainCount = 0; ui.dialog = 'camera'; render(); }); return;
     case 'close-dialog': ui.dialog = null; break;
     case 'abort': abortGame(); return;
