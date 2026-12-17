@@ -17,7 +17,7 @@ const TIP_MODEL = 'tip640';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
-import { zoomFactorFor } from './autocalib.js';
+import { zoomFactorFor, boardCrop, placementHints } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
 import { loadTipNet, findTipNet, allTipsNet } from './tipnet.js';
 import { pickChoices } from './ask.js';
@@ -74,7 +74,7 @@ const link = new CameraLink(
   (msg) => {
     if (msg.to && msg.to !== CAM_ID) return; // Nachricht für eine andere Kamera
     if (msg.type === 'hello') { sendStatus(); return; }
-    if (msg.type === 'snap') { sendFrame(); return; }
+    if (msg.type === 'snap') { sendFrame(!!msg.full); return; }
     if (msg.type === 'calib') { applyRemoteCalib(msg); return; }
     if (msg.type === 'autocalib') { if (video.videoWidth && !s.auto) { stopRun(); startCalibration(true); } return; }
     if (msg.type === 'training') { setTraining(!!msg.on); return; }
@@ -144,20 +144,29 @@ function sendStatus() {
   });
 }
 
-function sendFrame() {
+/** full: ganzes Kamerabild statt nur den Ausschnitt ums Board (z. B. wenn die Kalibrierung daneben liegt). */
+function sendFrame(full = false) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw) { sendStatus(); return; }
-  const k = Math.min(1, FRAME_MAX / Math.max(vw, vh));
-  const c = document.createElement('canvas');
-  c.width = Math.round(vw * k); c.height = Math.round(vh * k);
-  c.getContext('2d').drawImage(video, 0, 0, c.width, c.height);
   const pts = s.mode === 'calibrate' && s.draft.length === 4 ? s.draft
     : s.calib && s.calib.vw === vw && s.calib.vh === vh ? s.calib.points : null;
+  // Mit Kalibrierung: nur der Ausschnitt ums Board, den auch die Erkennung sieht.
+  // So ist das Board am iPad groß, statt klein irgendwo im ganzen Bild.
+  const fullCal = pts && calibrate(pts);
+  const cal = !full && fullCal;
+  const crop = cal ? boardCrop(cal.toImage, vw, vh) : { x0: 0, y0: 0, cw: vw, ch: vh };
+  const k = Math.min(FRAME_MAX / Math.max(crop.cw, crop.ch), cal ? 2 : 1);
+  const c = document.createElement('canvas');
+  c.width = Math.round(crop.cw * k); c.height = Math.round(crop.ch * k);
+  c.getContext('2d').drawImage(video, crop.x0, crop.y0, crop.cw, crop.ch, 0, 0, c.width, c.height);
+  s.frameCrop = { ...crop, k, w: c.width, vw, vh };
   send({
     type: 'frame',
     image: c.toDataURL('image/jpeg', 0.85),
     w: c.width, h: c.height, vw, vh,
-    points: pts ? pts.map((p) => ({ x: p.x * k, y: p.y * k })) : null,
+    crop: { x0: crop.x0, y0: crop.y0, k },
+    hints: fullCal ? placementHints(fullCal.toImage, vw, vh) : [],
+    points: pts ? pts.map((p) => ({ x: (p.x - crop.x0) * k, y: (p.y - crop.y0) * k })) : null,
     time: Date.now(),
   });
 }
@@ -165,8 +174,11 @@ function sendFrame() {
 function applyRemoteCalib(msg) {
   const vw = video.videoWidth, vh = video.videoHeight;
   if (!vw || !Array.isArray(msg.points) || msg.points.length !== 4) return;
-  const k = vw / msg.w; // Standbild -> Videopixel
-  const points = msg.points.map((p) => ({ x: Number(p.x) * k, y: Number(p.y) * k }));
+  // Standbild -> Videopixel (das Standbild ist evtl. nur der Ausschnitt ums Board)
+  const mc = msg.crop, fc = s.frameCrop;
+  const crop = mc && [mc.x0, mc.y0, mc.k].every(Number.isFinite) && mc.k > 0 ? { x0: mc.x0, y0: mc.y0, k: mc.k }
+    : fc && fc.w === msg.w && fc.vw === vw && fc.vh === vh ? fc : { x0: 0, y0: 0, k: msg.w / vw };
+  const points = msg.points.map((p) => ({ x: crop.x0 + Number(p.x) / crop.k, y: crop.y0 + Number(p.y) / crop.k }));
   if (points.some((p) => !Number.isFinite(p.x) || !Number.isFinite(p.y)) || !calibrate(points)) return;
   stopRun();
   s.calib = { points, vw, vh, zoom: currentZoom() };
@@ -213,7 +225,7 @@ async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 1920 }, height: { ideal: 1080 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } },
     });
     video.srcObject = stream;
     s.track = stream.getVideoTracks()[0];
@@ -337,7 +349,9 @@ function setupZoom() {
   z.oninput = () => applyZoom(Number(z.value));
 }
 /** Passt das Board (mit Zahlenring) ins Bild? Wert > 1: noch Platz, < 1: angeschnitten. */
-const room = (res, vw, vh) => zoomFactorFor(calibrate(res.points).toImage, vw, vh, { raw: true });
+// Gemessen wird am Zahlenring (200 mm) mit wenig Rand: Surround und Flights oben
+// dürfen angeschnitten sein, das Board steht bei angelehntem Handy selten mittig.
+const room = (res, vw, vh) => zoomFactorFor(calibrate(res.points).toImage, vw, vh, { radius: 200, margin: 0.02, raw: true });
 
 /**
  * Optisch heranzoomen, bis das Board das Bild füllt, ohne angeschnitten zu
@@ -606,16 +620,7 @@ function startRun() {
   const pts = s.calib.points;
   const full = calibrate(pts);
   // Bildausschnitt rund ums Board (mit Rand für herausstehende Flights) = digitaler Zoom.
-  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
-  for (let a = 0; a < 36; a++) {
-    const t = (a / 36) * 2 * Math.PI;
-    const p = applyH(full.toImage, 225 * Math.sin(t), 225 * Math.cos(t));
-    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
-  }
-  const mx = (x1 - x0) * 0.25, my = (y1 - y0) * 0.25;
-  x0 = Math.max(0, Math.floor(x0 - mx)); y0 = Math.max(0, Math.floor(y0 - my));
-  x1 = Math.min(vw, Math.ceil(x1 + mx)); y1 = Math.min(vh, Math.ceil(y1 + my));
-  const cw = x1 - x0, ch = y1 - y0;
+  const { x0, y0, cw, ch } = boardCrop(full.toImage, vw, vh);
   const scale = Math.min(1.5, PROC_SIZE / Math.max(cw, ch));
   const pw = Math.round(cw * scale), ph = Math.round(ch * scale);
   const toProc = (p) => ({ x: (p.x - x0) * scale, y: (p.y - y0) * scale });

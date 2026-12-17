@@ -402,3 +402,60 @@ export function zoomFactorFor(toImage, w, h, { radius = 220, margin = 0.05, raw 
   // raw: auch Werte < 1 (Board ragt schon über den Rand, herauszoomen nötig)
   return raw ? 1 / need : Math.max(1, 1 / need);
 }
+
+/**
+ * Bildausschnitt rund ums Board, den die Erkennung auswertet (digitaler Zoom):
+ * Kreis mit 225 mm (Zahlenring + herausstehende Flights) plus 25 % Rand,
+ * an den Bildrand geklemmt. Dasselbe Bild bekommt das iPad zum Kalibrieren.
+ */
+export function boardCrop(toImage, vw, vh) {
+  let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+  for (let a = 0; a < 36; a++) {
+    const t = (a / 36) * 2 * Math.PI;
+    const p = applyH(toImage, 225 * Math.sin(t), 225 * Math.cos(t));
+    x0 = Math.min(x0, p.x); x1 = Math.max(x1, p.x); y0 = Math.min(y0, p.y); y1 = Math.max(y1, p.y);
+  }
+  const mx = (x1 - x0) * 0.25, my = (y1 - y0) * 0.25;
+  x0 = Math.max(0, Math.floor(x0 - mx)); y0 = Math.max(0, Math.floor(y0 - my));
+  x1 = Math.min(vw, Math.ceil(x1 + mx)); y1 = Math.min(vh, Math.ceil(y1 + my));
+  if (!(x1 > x0 && y1 > y0)) return { x0: 0, y0: 0, cw: vw, ch: vh };
+  return { x0, y0, cw: x1 - x0, ch: y1 - y0 };
+}
+
+/**
+ * Freiwillige Tipps, wie das Handy besser stehen könnte. Die Erkennung muss
+ * auch ohne sie klappen; sie helfen nur, wenn man das Handy ohnehin hinstellt.
+ * Gemessen wird am Double-Ring (170 mm): Größe im Bild, Lage zur Bildmitte
+ * (optischer Zoom geht nur um die Mitte) und wie schräg die Kamera aufs Board sieht.
+ */
+export function placementHints(toImage, vw, vh) {
+  const c = applyH(toImage, 0, 0);
+  let xmin = Infinity, xmax = -Infinity, ymin = Infinity, ymax = -Infinity, dmin = Infinity, dmax = 0;
+  for (let a = 0; a < 72; a++) {
+    const t = (a / 72) * 2 * Math.PI;
+    const p = applyH(toImage, 170 * Math.sin(t), 170 * Math.cos(t));
+    xmin = Math.min(xmin, p.x); xmax = Math.max(xmax, p.x); ymin = Math.min(ymin, p.y); ymax = Math.max(ymax, p.y);
+    const d = Math.hypot(p.x - c.x, p.y - c.y);
+    dmin = Math.min(dmin, d); dmax = Math.max(dmax, d);
+  }
+  const hints = [];
+  // Größe in 1080p-Pixeln: ab ca. 600 px Durchmesser sieht das Netz die Spitzen gut.
+  const size = (Math.max(xmax - xmin, ymax - ymin) * 1920) / Math.max(vw, vh);
+  if (size < 450) hints.push('Das Board ist im Bild klein. Steht das Handy näher am Board, erkennt die Kamera die Spitzen sicherer.');
+  // Board weit weg von der Bildmitte: Zoom würde es abschneiden.
+  const ox = ((xmin + xmax) / 2 - vw / 2) / (vw / 2), oy = ((ymin + ymax) / 2 - vh / 2) / (vh / 2);
+  if (Math.abs(oy) > 0.3 && Math.abs(oy) >= Math.abs(ox)) {
+    hints.push(oy < 0
+      ? 'Das Board liegt oben im Bild. Lehnt das Handy etwas weiter nach hinten, rückt es in die Mitte und die Kamera kann näher heranzoomen.'
+      : 'Das Board liegt unten im Bild. Steht das Handy etwas aufrechter, rückt es in die Mitte und die Kamera kann näher heranzoomen.');
+  } else if (Math.abs(ox) > 0.3) {
+    hints.push(`Das Board liegt ${ox < 0 ? 'links' : 'rechts'} im Bild. Das Handy etwas nach ${ox < 0 ? 'links' : 'rechts'} drehen, dann kann die Kamera näher heranzoomen.`);
+  }
+  // Sehr schräger Blick: Darts verdecken sich eher, Felder werden schmal.
+  if (dmin / dmax < 0.5) {
+    hints.push((xmax - xmin) < (ymax - ymin)
+      ? 'Die Kamera sieht sehr schräg von der Seite aufs Board. Weiter vorn vor dem Board wird es genauer.'
+      : 'Die Kamera sieht sehr flach von unten aufs Board. Etwas höher oder weiter weg vom Board wird es genauer.');
+  }
+  return hints;
+}
