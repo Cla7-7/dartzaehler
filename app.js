@@ -748,6 +748,7 @@ function renderSetup() {
     <div class="setup-header">
       <h1>Dartzähler</h1>
       <span class="spacer"></span>
+      <a class="btn ghost" href="start.html" aria-label="Zur Startseite (Kamera oder Zähler wählen)">⌂ Startseite</a>
       <button class="btn" data-action="goto-players">Spieler &amp; Statistik</button>
     </div>
     ${canResume ? `<div class="panel row"><span>Es gibt ein laufendes Spiel.</span><span class="spacer"></span><button class="btn primary" data-action="resume">Spiel fortsetzen</button></div>` : ''}

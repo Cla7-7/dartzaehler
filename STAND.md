@@ -1,4 +1,4 @@
-# Stand Dartzähler – 16.12.2026
+# Stand Dartzähler – 17.12.2026
 
 ## Ziel & Sicherheitsstufe
 Dartzähler fürs iPad als Web-App (eigener Gebrauch, auch bei Freunden an deren Boards). Ein iPhone filmt das Board und trägt Treffer automatisch ein. Stufe 1 widerrufen: Änderungen nur per Pull Request mit Freigabe (siehe `CLAUDE.md`).
@@ -46,6 +46,7 @@ Bilder nur für wenige Fehlerfälle ansehen.
 Kennzahlen je Export als eine Zeile in `docs/auswertungen.csv` (letzte Spalte `since_bis` ist der nächste `--since`-Wert). Modellverlauf: `python3 tools/modeltest.py <ordner-mit-entpackten-exporten> [netz.onnx]` misst das Spitzen-Netz am festen Testsatz `docs/testsatz.json` (39 markierte Darts vom 16.12.), Ergebnis als Zeile in `docs/modelltests.csv`. Ab Version 28 auch Accuracy/Recall im Spiel. Exporte enthalten ab Version 26 `camVersion`, `appVersion` und `model`. Ausgewertete ZIPs verschiebt Claude auf Fabians Mac in den Unterordner „ausgewertet“.
 
 ## Letzte Änderungen
+- 17.12. Taste „⌂ Startseite“ oben in der Zähler-Übersicht führt zurück zu `start.html` (Kamera oder Zähler wählen) (Version 35).
 - 17.12. Alte Darts nicht mehr verwechseln: In der Ruhezeit sucht das Netz einmal alle Spitzen auf dem Board (`allTipsNet`), beim nächsten Wurf scheiden diese aus (≤10 px). Anlass: Fehler in Fabians Exporten liegen 2–11 cm daneben, mehrfach genau auf einem älteren Dart. Schneller ansagen: Netz sicher und weit vom Draht -> ein Bild statt drei. Nach dem Export fragt das iPad, ob die Bilder gelöscht werden sollen (Speicher) (Version 34).
 - 16.12. Zwei Kameras im Training (`pair.js`): Bilder beider Kameras zum selben Dart werden zusammengeführt (1,5 s Fenster). Gleiches Feld, keine Nachfrage, Spitzen höchstens 6 mm auseinander: Wurf wird ohne Markieren gespeichert (`labelSource: zwei-kameras`, Spitze = Mittel beider). Sonst einmal markieren, die zweite Ansicht wird über die Board-Ebene umgerechnet (`übertragen`). Ziel: 8–10 Spiele für ~500 Trainingsbilder (Version 33).
 - 16.12. Nachfrage mit bis zu drei Tasten: drittes Feld, wenn es mindestens 5 % der Umgebung der Spitze ausmacht, bei „Spitze nicht sicher“ immer (`pickChoices` in ask.js). Anlass: in Fabians Spielen fehlte bei 6 von 22 Nachfragen das richtige Feld unter zwei Tasten (Version 32).
