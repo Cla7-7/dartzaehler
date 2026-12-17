@@ -1,46 +1,131 @@
 // Spitzen markieren (Trainingsmodus) auf dem iPad.
-// Die Kamera schickt nach jedem Dart einen vergrößerten Bildausschnitt, bei
-// von Hand eingetragenen oder korrigierten Darts ein Bild vom ganzen Board.
-// Hier tippt man die Stelle an, wo die Spitze im Board steckt. Das Fenster
-// ist unabhängig vom Rest der Oberfläche, die bei jedem Tipp neu gezeichnet wird.
+// Die Kamera schickt nach jedem Dart einen vergrößerten Bildausschnitt (plus
+// ganzes Board), bei von Hand eingetragenen oder korrigierten Darts ein Bild
+// vom ganzen Board. Markiert wird eine ganze Aufnahme auf einmal: ein Bild
+// vom Board, die Darts darauf mit 1, 2, 3 nummeriert, daneben die Liste mit
+// der geworfenen Zahl. Das Fenster ist unabhängig vom Rest der Oberfläche,
+// die bei jedem Tipp neu gezeichnet wird.
+
+/** Unverortete Darts (z. B. Nachfrage noch offen) warten so lange auf ihre Aufnahme. */
+export const LOCATE_WAIT_MS = 15000;
 
 export class Reviewer {
-  /** onDone(sample, tip | null): tip in Pixeln des Ausschnitts, null = kein Dart. */
-  constructor(onDone) {
+  /**
+   * onDone(sample, tip | null): tip in Pixeln des Bilds von sample, null = kein Dart.
+   * locate(item): { key, player, visitNo, nr, closed, label } | { pending: true } | null
+   *   (null: Dart gehört zu keiner Aufnahme, wird allein markiert).
+   */
+  constructor(onDone, locate = () => null) {
     this.onDone = onDone;
+    this.locate = locate;
     this.queue = [];
-    this.current = null;
-    this.tip = null;
+    this.group = null;
     this.el = null;
     this.drag = false;
   }
 
-  get count() { return this.queue.length + (this.current ? 1 : 0); }
+  get count() {
+    return this.queue.length + (this.group ? this.group.rows.filter((r) => r.state === 'open').length : 0);
+  }
+
+  get isOpen() { return !!this.group; }
 
   add(sample) {
     const img = new Image();
     img.src = sample.image;
-    const item = { ...sample, img };
+    const item = { ...sample, img, addedAt: Date.now() };
     if (sample.board?.image) {
-      // Ganzes Board als zweite Ansicht, falls der Ausschnitt den Dart verfehlt.
+      // Ganzes Board als zweite Ansicht.
       const b = sample.board;
       const bimg = new Image();
       bimg.src = b.image;
-      const toBoard = (p) => {
-        const k = sample.box.side / sample.size, kb = b.size / b.box.side;
-        return { x: (sample.box.x + p.x * k - b.box.x) * kb, y: (sample.box.y + p.y * k - b.box.y) * kb };
-      };
-      item.boardView = { ...sample, image: b.image, size: b.size, box: b.box, img: bimg, guess: toBoard(sample.guess), board: undefined, view: 'board' };
+      item.boardView = { ...sample, image: b.image, size: b.size, box: b.box, img: bimg, guess: mapPoint(sample, b, sample.guess), board: undefined, view: 'board' };
+    }
+    // Gehört der Dart zur gerade offenen Aufnahme: gleich in die Liste.
+    if (this.group && !this.group.alone) {
+      const loc = this.locate(item);
+      if (loc?.key === this.group.key) { this.addRow(item, loc); this.refresh(); return; }
     }
     this.queue.push(item);
   }
 
-  get isOpen() { return !!this.current; }
-
-  open() {
-    if (this.current || !this.queue.length) return;
+  /**
+   * Fenster öffnen, sobald eine Aufnahme fertig geworfen ist.
+   * force (Taste „Spitzen markieren“, Spielende): auch laufende Aufnahmen und „Später“.
+   */
+  open(force = false) {
+    if (this.group || !this.queue.length) return;
+    if (force) for (const it of this.queue) it.later = false;
+    const g = this.takeGroup(force);
+    if (!g) return;
+    this.group = g;
     this.build();
-    this.next();
+    this.mode = this.group.pic ? 'board' : 'crop';
+    this.activate(this.group.rows.findIndex((r) => r.state === 'open'));
+  }
+
+  /** Erste markierbare Aufnahme aus der Warteschlange nehmen. */
+  takeGroup(force) {
+    const now = Date.now();
+    const locs = this.queue.map((it) => (it.alone ? null : this.locate(it)));
+    const ready = (i) => {
+      const it = this.queue[i], loc = locs[i];
+      if (it.later) return false;
+      if (force) return true;
+      if (loc?.pending) return now - it.addedAt > LOCATE_WAIT_MS;
+      return !loc || loc.closed;
+    };
+    const i = this.queue.findIndex((_, k) => ready(k));
+    if (i < 0) return null;
+    const loc = locs[i]?.key ? locs[i] : null;
+    const take = loc ? this.queue.map((_, k) => k).filter((k) => locs[k]?.key === loc.key) : [i];
+    const g = { key: loc ? loc.key : `allein-${now}-${i}`, alone: !loc, loc, rows: [], pic: null };
+    this.group = g;
+    for (const k of take) this.addRow(this.queue[k], locs[k]?.key ? locs[k] : null);
+    this.queue = this.queue.filter((_, k) => !take.includes(k));
+    this.group = null;
+    return g;
+  }
+
+  addRow(item, loc) {
+    const g = this.group;
+    const own = ownViews(item);
+    const row = { item, loc, own, state: 'open', tip: toVideo(own.main, item.guess), guess: toVideo(own.main, item.guess) };
+    g.rows.push(row);
+    g.rows.sort((a, b) => (a.loc?.nr ?? 9) - (b.loc?.nr ?? 9));
+    // Bild der Aufnahme: das neueste Board-Bild, darauf stecken alle Darts.
+    const boards = g.rows.filter((r) => r.own.board);
+    if (boards.length) g.pic = boards.reduce((a, b) => (b.item.addedAt >= a.item.addedAt ? b : a)).own.board;
+  }
+
+  get row() { return this.group?.rows[this.active] || null; }
+
+  /** Ansicht, die gerade gezeigt wird: Board der Aufnahme oder Ausschnitt des aktiven Darts. */
+  get viewImg() {
+    const r = this.row;
+    if (this.mode === 'board' && this.group.pic) return this.group.pic;
+    return r?.own.crop || r?.own.board || this.group.pic;
+  }
+
+  activate(i) {
+    if (i < 0) { this.nextGroup(); return; }
+    this.active = i;
+    const r = this.row;
+    if (this.mode === 'crop' && !r.own.crop) this.mode = 'board';
+    if (!this.group.pic) this.mode = 'crop';
+    const note = this.el?.querySelector('.rv-note');
+    if (note) { note.value = ''; this.el.querySelector('.rv-problem').hidden = true; }
+    this.resetView();
+    this.refresh();
+  }
+
+  nextGroup() {
+    this.group = null;
+    const g = this.takeGroup(false);
+    if (!g) { this.close(); return; }
+    this.group = g;
+    this.mode = g.pic ? 'board' : 'crop';
+    this.activate(g.rows.findIndex((r) => r.state === 'open'));
   }
 
   build() {
@@ -61,7 +146,13 @@ export class Reviewer {
           </div>
           <input type="text" class="rv-note" maxlength="200" placeholder="Was war los? (freiwillig, kommt mit in den Export)">
         </div>
-        <div class="review-wrap"><canvas class="review-canvas"></canvas></div>
+        <div class="review-body">
+          <div class="review-wrap"><canvas class="review-canvas"></canvas></div>
+          <div class="rv-side">
+            <div class="rv-now"></div>
+            <div class="rv-list"></div>
+          </div>
+        </div>
         <div class="row">
           <button class="btn" data-rv="nodart">Kein Dart</button>
           <button class="btn ghost" data-rv="later">Später</button>
@@ -83,11 +174,17 @@ export class Reviewer {
         note.value = note.value.includes(t) ? note.value : [t, note.value].filter(Boolean).join(', ');
         return;
       }
+      const pick = e.target.closest('[data-rv-row]');
+      if (pick) {
+        const i = Number(pick.dataset.rvRow);
+        if (this.group.rows[i]?.state === 'open') this.activate(i);
+        return;
+      }
       const b = e.target.closest('[data-rv]');
       if (!b) return;
       const a = b.dataset.rv;
-      if (a === 'later') { this.queue.unshift(this.base || this.current); this.current = null; this.close(); return; }
-      if (a === 'board') { this.toggleBoard(); return; }
+      if (a === 'later') { this.later(); return; }
+      if (a === 'board') { this.mode = this.mode === 'board' ? 'crop' : 'board'; this.resetView(); this.refresh(); return; }
       if (a === 'unzoom') { this.resetView(); this.draw(); return; }
       if (a === 'problem') { const p = el.querySelector('.rv-problem'); p.hidden = !p.hidden; if (!p.hidden) note.focus(); return; }
       this.finish(a === 'ok');
@@ -95,6 +192,10 @@ export class Reviewer {
     const point = (e) => {
       const r = this.canvas.getBoundingClientRect();
       return { x: ((e.clientX - r.left) / r.width) * this.canvas.width, y: ((e.clientY - r.top) / r.height) * this.canvas.height };
+    };
+    const setTip = (e) => {
+      const row = this.row;
+      if (row) row.tip = toVideo(this.viewImg, toImage(this.view, point(e)));
     };
     // Ein Finger setzt die Spitze, zwei Finger zoomen und verschieben.
     const pointers = new Map();
@@ -104,13 +205,13 @@ export class Reviewer {
       this.canvas.setPointerCapture(e.pointerId);
       pointers.set(e.pointerId, point(e));
       if (pointers.size === 1) {
-        this.tipBefore = { ...this.tip };
+        this.tipBefore = this.row ? { ...this.row.tip } : null;
         this.drag = true;
-        this.tip = toImage(this.view, point(e));
+        setTip(e);
       } else if (pointers.size === 2) {
         // Zweiter Finger: doch kein Antippen, sondern Zoomen.
         this.drag = false;
-        if (this.tipBefore) this.tip = this.tipBefore;
+        if (this.tipBefore && this.row) this.row.tip = this.tipBefore;
         const [a, b] = [...pointers.values()];
         pinch = { view: { ...this.view }, dist: Math.hypot(a.x - b.x, a.y - b.y) || 1, mid: { x: (a.x + b.x) / 2, y: (a.y + b.y) / 2 } };
       }
@@ -125,7 +226,7 @@ export class Reviewer {
         this.view = pinchView(pinch.view, pinch.mid, mid, Math.hypot(a.x - b.x, a.y - b.y) / pinch.dist, this.canvas.width);
         this.draw();
       } else if (this.drag) {
-        this.tip = toImage(this.view, point(e));
+        setTip(e);
         this.draw();
       }
     });
@@ -149,100 +250,211 @@ export class Reviewer {
     this.updateZoomButton();
   }
 
-  /** Zwischen Ausschnitt und ganzem Board umschalten. */
-  toggleBoard() {
-    const base = this.base;
-    if (!base?.boardView) return;
-    this.current = this.current === base ? base.boardView : base;
-    this.tip = { ...this.current.guess };
-    this.resetView();
-    this.updateHead();
-    const go = () => this.draw();
-    if (this.current.img.complete) go(); else this.current.img.onload = go;
-  }
-
-  updateHead() {
-    const n = this.queue.length + 1;
-    const onBoard = this.current !== this.base || this.current.view === 'board';
-    const m = this.base.manual;
-    const what = m === 'übersehen' ? `übersehen, von Hand ${this.base.guessLabel}`
-      : m === 'korrigiert' ? `korrigiert auf ${this.base.guessLabel}${this.base.cameraLabel ? ` (Kamera: ${this.base.cameraLabel})` : ''}`
-        : `${this.base.camName || 'Kamera'}: ${this.base.guessLabel}`;
-    this.el.querySelector('#rv-title').textContent =
-      `Spitze markieren${n > 1 ? ` · noch ${n}` : ''} · ${m && this.base.camName ? `${this.base.camName}, ` : ''}${what}`
-      + (this.base.partner ? ` · ${this.base.partner.camName || 'andere Kamera'}: ${this.base.partner.guessLabel}` : '');
+  /** Kopf, Liste und Bild neu zeichnen. */
+  refresh() {
+    if (!this.el || !this.group) return;
+    const g = this.group, r = this.row;
+    const rest = this.queue.length;
+    const head = g.loc ? `Aufnahme ${g.loc.visitNo} · ${g.loc.player}` : 'Spitze markieren';
+    this.el.querySelector('#rv-title').textContent = head + (rest ? ` · danach noch ${rest}` : '');
+    const total = g.rows.length;
+    const now = this.el.querySelector('.rv-now');
+    now.innerHTML = r ? `
+      <div class="rv-now-nr">${r.loc ? `Dart ${r.loc.nr}` : 'Dart'}${total > 1 ? ` von ${total}` : ''}</div>
+      <div class="rv-now-val">${esc(rowLabel(r))}</div>
+      <div class="rv-now-sub">${esc(rowSource(r))}</div>` : '';
+    this.el.querySelector('.rv-list').innerHTML = g.rows.map((x, i) => `
+      <button class="rv-row${i === this.active ? ' active' : ''} ${x.state}" data-rv-row="${i}" ${x.state !== 'open' ? 'disabled' : ''}>
+        <span class="rv-badge">${x.loc?.nr ?? i + 1}</span>
+        <span class="rv-val">${esc(rowLabel(x))}</span>
+        <span class="rv-state">${x.state === 'done' ? '✓' : x.state === 'skip' ? 'kein Dart' : i === this.active ? 'jetzt' : 'offen'}</span>
+      </button>`).join('');
     const b = this.el.querySelector('[data-rv="board"]');
-    b.hidden = !this.base.boardView;
-    b.textContent = onBoard ? 'Ausschnitt' : 'Ganzes Board';
-    this.el.querySelector('.rv-hint').textContent = m
-      ? `Tippe auf die Spitze des Darts mit ${this.base.guessLabel}. Steckt er nicht mehr im Board: „Kein Dart“.`
-      : onBoard
-      ? 'Ganzes Board: Tippe auf die Spitze des Darts, der gerade geworfen wurde.'
-      : 'Tippe genau auf die Stelle, an der die Spitze im Board steckt. Gestrichelt: Vorschlag der Kamera. Dart nicht zu sehen? „Ganzes Board“.';
-    this.el.querySelector('.rv-hint').textContent += ' Mit zwei Fingern heranzoomen.';
-    if (this.base.partner) this.el.querySelector('.rv-hint').textContent += ' Die Kameras sind sich nicht einig. Einmal markieren reicht, die andere Ansicht rechnet die App aus.';
-  }
-
-  next() {
-    this.current = this.queue.shift() || null;
-    this.base = this.current;
-    if (!this.current) { this.close(); return; }
-    this.tip = { ...this.current.guess };
-    const note = this.el?.querySelector('.rv-note');
-    if (note) { note.value = ''; this.el.querySelector('.rv-problem').hidden = true; }
-    this.resetView();
-    this.updateHead();
-    const go = () => this.draw();
-    if (this.current.img.complete) go(); else this.current.img.onload = go;
+    b.hidden = !(g.pic && r?.own.crop);
+    b.textContent = this.mode === 'board' ? 'Ausschnitt' : 'Ganzes Board';
+    const nr = r?.loc ? ` ${r.loc.nr}` : '';
+    let hint = this.mode === 'board'
+      ? `Tippe auf die Spitze von Dart${nr} (${rowLabel(r)}), rot markiert. Die Zahlen am Bild zeigen, welcher Dart welcher ist.`
+      : `Ausschnitt von Dart${nr} (${rowLabel(r)}): Tippe genau auf die Spitze. Gestrichelt: Vorschlag der Kamera.`;
+    hint += ' Steckt er nicht mehr: „Kein Dart“. Mit zwei Fingern zoomen.';
+    if (r?.item.partner) hint += ' Die Kameras sind sich nicht einig. Einmal markieren reicht, die andere Ansicht rechnet die App aus.';
+    this.el.querySelector('.rv-hint').textContent = hint;
+    const v = this.viewImg;
+    if (!v) return;
+    if (v.img.complete) this.draw(); else v.img.onload = () => this.draw();
   }
 
   draw() {
-    const c = this.canvas, s = this.current;
-    if (!s) return;
-    c.width = s.size; c.height = s.size;
+    const c = this.canvas, v = this.viewImg;
+    if (!v || !this.group) return;
+    c.width = v.size; c.height = v.size;
     const ctx = c.getContext('2d');
-    const v = this.view || { z: 1, ox: 0, oy: 0 };
+    const z = this.view || { z: 1, ox: 0, oy: 0 };
     ctx.fillStyle = '#000';
-    ctx.fillRect(0, 0, s.size, s.size);
-    ctx.setTransform(v.z, 0, 0, v.z, v.ox, v.oy);
-    ctx.drawImage(s.img, 0, 0, s.size, s.size);
+    ctx.fillRect(0, 0, v.size, v.size);
+    ctx.setTransform(z.z, 0, 0, z.z, z.ox, z.oy);
+    ctx.drawImage(v.img, 0, 0, v.size, v.size);
     // Markierungen bleiben beim Zoomen gleich groß auf dem Bildschirm.
-    const u = s.size / (s.view === 'board' ? 640 : 320) / v.z;
+    const u = v.size / (this.mode === 'board' ? 640 : 320) / z.z;
+    const badge = (p, text, fill) => {
+      const bx = p.x + 12 * u, by = p.y - 12 * u, rr = 10 * u;
+      ctx.fillStyle = fill;
+      ctx.beginPath(); ctx.arc(bx, by, rr, 0, 2 * Math.PI); ctx.fill();
+      ctx.fillStyle = '#fff';
+      ctx.font = `bold ${13 * u}px -apple-system, sans-serif`;
+      ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      ctx.fillText(text, bx, by + 0.5 * u);
+      ctx.textAlign = 'left';
+    };
+    this.group.rows.forEach((r, i) => {
+      if (i === this.active || r.state === 'skip') return;
+      const nr = String(r.loc?.nr ?? i + 1);
+      if (r.state === 'done') {
+        const p = fromVideo(v, r.tip);
+        ctx.fillStyle = '#1e9e4a';
+        ctx.beginPath(); ctx.arc(p.x, p.y, 4 * u, 0, 2 * Math.PI); ctx.fill();
+        badge(p, nr, '#1e9e4a');
+      } else {
+        const p = fromVideo(v, r.guess);
+        ctx.lineWidth = 1.5 * u;
+        ctx.strokeStyle = 'rgba(255,255,255,0.7)';
+        ctx.setLineDash([3 * u, 3 * u]);
+        ctx.beginPath(); ctx.arc(p.x, p.y, 7 * u, 0, 2 * Math.PI); ctx.stroke();
+        ctx.setLineDash([]);
+        badge(p, nr, 'rgba(90,90,90,0.9)');
+      }
+    });
+    const r = this.row;
+    if (!r) return;
+    const g = fromVideo(v, r.guess);
     ctx.lineWidth = 1.5 * u;
     ctx.strokeStyle = 'rgba(255,255,255,0.8)';
     ctx.setLineDash([4 * u, 4 * u]);
-    ctx.beginPath(); ctx.arc(s.guess.x, s.guess.y, 8 * u, 0, 2 * Math.PI); ctx.stroke();
+    ctx.beginPath(); ctx.arc(g.x, g.y, 8 * u, 0, 2 * Math.PI); ctx.stroke();
     ctx.setLineDash([]);
-    const t = this.tip, r = 5 * u;
+    const t = fromVideo(v, r.tip), rr = 5 * u;
     ctx.strokeStyle = '#ff2a2a';
     ctx.lineWidth = 2 * u;
     ctx.beginPath();
-    ctx.moveTo(t.x - 3 * r, t.y); ctx.lineTo(t.x - r, t.y);
-    ctx.moveTo(t.x + r, t.y); ctx.lineTo(t.x + 3 * r, t.y);
-    ctx.moveTo(t.x, t.y - 3 * r); ctx.lineTo(t.x, t.y - r);
-    ctx.moveTo(t.x, t.y + r); ctx.lineTo(t.x, t.y + 3 * r);
+    ctx.moveTo(t.x - 3 * rr, t.y); ctx.lineTo(t.x - rr, t.y);
+    ctx.moveTo(t.x + rr, t.y); ctx.lineTo(t.x + 3 * rr, t.y);
+    ctx.moveTo(t.x, t.y - 3 * rr); ctx.lineTo(t.x, t.y - rr);
+    ctx.moveTo(t.x, t.y + rr); ctx.lineTo(t.x, t.y + 3 * rr);
     ctx.stroke();
+    badge(t, String(r.loc?.nr ?? this.active + 1), '#ff2a2a');
   }
 
+  /** Aktiven Dart speichern (Spitze oder „Kein Dart“) und zum nächsten. */
   finish(isDart) {
-    const s = this.current;
-    if (!s) return;
-    const tip = isDart ? { x: this.tip.x, y: this.tip.y } : null;
+    const r = this.row;
+    if (!r) return;
     const note = this.el?.querySelector('.rv-note')?.value.trim();
-    if (note) s.note = note.slice(0, 200);
-    this.current = null;
-    this.base = null;
-    this.onDone(s, tip);
-    if (this.queue.length) this.next(); else this.close();
+    const { sample, tip } = isDart ? sampleForTip(r.item, r.tip) : { sample: r.item, tip: null };
+    if (note) sample.note = note.slice(0, 200);
+    r.state = isDart ? 'done' : 'skip';
+    this.onDone(sample, tip);
+    const next = this.group.rows.findIndex((x, i) => x.state === 'open' && i > this.active);
+    this.activate(next >= 0 ? next : this.group.rows.findIndex((x) => x.state === 'open'));
+  }
+
+  /** „Später“: offene Darts dieser Aufnahme zurück, öffnet erst wieder per Taste. */
+  later() {
+    const open = this.group.rows.filter((r) => r.state === 'open').map((r) => ({ ...r.item, later: true }));
+    this.queue.unshift(...open);
+    for (const it of this.queue) it.later = true;
+    this.close();
   }
 
   close() {
-    this.current = null;
-    this.base = null;
+    this.group = null;
     this.el?.remove();
     this.el = null;
     this.onDone(null, null); // nur zum Neuzeichnen
   }
+}
+
+function esc(s) {
+  return String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+}
+
+/** Geworfene Zahl, wie sie im Spiel zählt (sonst der Vorschlag). */
+export function rowLabel(r) {
+  return r?.loc?.label || r?.item.guessLabel || '?';
+}
+
+/** Woher der Wert kommt, in Worten. */
+export function rowSource(r) {
+  const it = r.item;
+  if (it.manual === 'übersehen') return 'von Hand eingetragen (Kamera hat ihn verpasst)';
+  if (it.manual === 'korrigiert') return `von Hand korrigiert${it.cameraLabel ? ` (Kamera: ${it.cameraLabel})` : ''}`;
+  const cam = it.camName || 'Kamera';
+  return r.loc?.label && r.loc.label !== it.guessLabel ? `${cam} sah ${it.guessLabel}, gezählt ${r.loc.label}` : `${cam} hat ihn erkannt`;
+}
+
+/** Ansichten eines Darts: Ausschnitt (falls vorhanden) und ganzes Board. */
+export function ownViews(item) {
+  if (item.view === 'board') {
+    const b = { img: item.img, size: item.size, box: item.box, sample: item };
+    return { crop: null, board: b, main: b };
+  }
+  const crop = { img: item.img, size: item.size, box: item.box, sample: item };
+  const bv = item.boardView;
+  const board = bv ? { img: bv.img, size: bv.size, box: bv.box, sample: bv } : null;
+  return { crop, board, main: crop };
+}
+
+/** Bildpunkt (Pixel von view.size) in Kamerapixel umrechnen. */
+export function toVideo(view, p) {
+  const k = view.box.side / view.size;
+  return { x: view.box.x + p.x * k, y: view.box.y + p.y * k };
+}
+
+/** Kamerapixel in Bildpunkt von view umrechnen. */
+export function fromVideo(view, p) {
+  const k = view.size / view.box.side;
+  return { x: (p.x - view.box.x) * k, y: (p.y - view.box.y) * k };
+}
+
+/** Punkt aus einem Bild ins andere (beide mit box/size in Kamerapixeln). */
+export function mapPoint(from, to, p) {
+  return fromVideo(to, toVideo(from, p));
+}
+
+/**
+ * Welches Beispiel wird gespeichert? Liegt die Spitze im Ausschnitt, der
+ * Ausschnitt (wie bisher), sonst das Board-Bild dieses Darts.
+ */
+export function sampleForTip(item, tipVideo) {
+  const v = ownViews(item);
+  if (v.crop) {
+    const p = fromVideo(v.crop, tipVideo);
+    if (p.x >= 0 && p.y >= 0 && p.x <= v.crop.size && p.y <= v.crop.size) return { sample: item, tip: round(p) };
+  }
+  if (v.board) return { sample: v.board.sample, tip: round(fromVideo(v.board, tipVideo)) };
+  return { sample: item, tip: round(fromVideo(v.crop, tipVideo)) };
+}
+
+const round = (p) => ({ x: +p.x.toFixed(1), y: +p.y.toFixed(1) });
+
+/**
+ * Wo steckt Dart Nummer idx (Index in game.darts) im Spielstand?
+ * Liefert Spieler, Aufnahme-Nummer (je Spieler ab 1), Dart-Nummer in der
+ * Aufnahme (1–3) und ob die Aufnahme fertig geworfen ist.
+ */
+export function locateDart(state, idx) {
+  for (let p = 0; p < state.players.length; p++) {
+    const pl = state.players[p];
+    const visits = [...pl.visits];
+    const open = state.currentVisit && state.current === p && !state.finished ? state.currentVisit : null;
+    if (open) visits.push(open);
+    for (let v = 0; v < visits.length; v++) {
+      const k = visits[v].darts.indexOf(idx);
+      if (k >= 0) {
+        return { key: `${p}-${v}`, player: pl.name, visitNo: v + 1, nr: k + 1, closed: visits[v] !== open || !!state.finished };
+      }
+    }
+  }
+  return null;
 }
 
 /** Bildschirm- (Canvas-) Punkt in Bildpixel umrechnen. view: { z, ox, oy }. */

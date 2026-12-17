@@ -345,7 +345,7 @@ document.addEventListener('visibilitychange', () => {
 
 // ---------- Wächter: Kamerabild steht still ----------
 // Safari hält das Kamerabild manchmal an (Hintergrund, Speicher, Hitze). Dann
-// kommt kein neues Bild mehr, und Kalibrieren klappt nicht. Seit Version 41
+// kommt kein neues Bild mehr, und Kalibrieren klappt nicht. Seit Version 42
 // vorsichtiger (Version 40 hat sich 5–7 Mal pro Spiel neu kalibriert):
 // Lebenszeichen sind neue Videobilder (requestVideoFrameCallback), eine
 // laufende Videozeit ODER sich ändernde Pixel in der Erkennung. Erst wenn alle

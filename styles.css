@@ -344,7 +344,22 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 
 /* Spitzen markieren (Trainingsmodus) */
 .review-overlay { z-index: 30; }
-.review-dialog { width: min(760px, 100%); height: 100%; }
+.review-dialog { width: min(1100px, 100%); height: 100%; }
+.review-body { flex: 1; min-height: 0; display: flex; gap: 14px; }
+.rv-side { width: 250px; flex: none; display: flex; flex-direction: column; gap: 10px; overflow-y: auto; }
+.rv-now { background: #fff1f1; border: 2px solid #ff2a2a; border-radius: 14px; padding: 10px 14px; }
+.rv-now-nr { font-size: 18px; font-weight: 600; color: #c01818; }
+.rv-now-val { font-size: 56px; font-weight: 800; line-height: 1.1; }
+.rv-now-sub { font-size: 15px; color: #555; }
+.rv-list { display: flex; flex-direction: column; gap: 8px; }
+.rv-row { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid #ccd; border-radius: 12px; background: #fff; font-size: 22px; text-align: left; }
+.rv-row.active { border: 2px solid #ff2a2a; }
+.rv-row:disabled { opacity: 0.6; }
+.rv-row.done .rv-badge { background: #1e9e4a; }
+.rv-badge { width: 30px; height: 30px; border-radius: 50%; background: #5a5a5a; color: #fff; font-size: 17px; font-weight: 700; display: inline-flex; align-items: center; justify-content: center; flex: none; }
+.rv-row.active .rv-badge { background: #ff2a2a; }
+.rv-val { font-weight: 700; flex: 1; }
+.rv-state { font-size: 15px; color: #555; }
 .review-dialog h2 { font-size: 22px; margin: 0 0 4px; }
 .rv-problem[hidden] { display: none; }
 .rv-problem { display: flex; flex-direction: column; gap: 8px; margin: 6px 0; }

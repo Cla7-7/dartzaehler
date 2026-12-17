@@ -1,0 +1,49 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { locateDart, sampleForTip, toVideo, fromVideo, mapPoint, rowLabel, rowSource } from '../review.js';
+import { replay } from '../logic.js';
+
+const game = (darts) => ({ startScore: 501, doubleOut: true, players: [{ name: 'Fabian' }, { name: 'Gast' }], darts });
+const d = (seg, mult = 1) => ({ seg, mult });
+
+test('locateDart: Aufnahme, Spieler und Dart-Nummer', () => {
+  const g = game([d(20), d(20, 3), d(5), d(1), d(1)]);
+  const st = replay(g);
+  assert.deepEqual(locateDart(st, 1), { key: '0-0', player: 'Fabian', visitNo: 1, nr: 2, closed: true });
+  // Zweiter Spieler, Aufnahme läuft noch
+  assert.deepEqual(locateDart(st, 4), { key: '1-0', player: 'Gast', visitNo: 1, nr: 2, closed: false });
+  assert.equal(locateDart(st, 9), null);
+  const st2 = replay(game([d(20), d(20), d(20), d(1), d(1), d(1), d(19)]));
+  assert.deepEqual(locateDart(st2, 6), { key: '0-1', player: 'Fabian', visitNo: 2, nr: 1, closed: false });
+});
+
+test('Umrechnung Bild <-> Kamerapixel', () => {
+  const crop = { size: 640, box: { x: 1000, y: 500, side: 320 } };
+  const board = { size: 900, box: { x: 600, y: 100, side: 1800 } };
+  const p = { x: 320, y: 160 };
+  const v = toVideo(crop, p);
+  assert.deepEqual(v, { x: 1160, y: 580 });
+  assert.deepEqual(fromVideo(crop, v), p);
+  const b = mapPoint(crop, board, p);
+  assert.deepEqual(b, { x: 280, y: 240 });
+});
+
+test('sampleForTip: Ausschnitt, wenn die Spitze drin liegt, sonst Board-Bild', () => {
+  const boardView = { size: 900, box: { x: 600, y: 100, side: 1800 }, view: 'board', id: 'b' };
+  const item = { id: 'c', size: 640, box: { x: 1000, y: 500, side: 320 }, boardView };
+  const a = sampleForTip(item, { x: 1160, y: 580 });
+  assert.equal(a.sample, item);
+  assert.deepEqual(a.tip, { x: 320, y: 160 });
+  const b = sampleForTip(item, { x: 700, y: 300 });
+  assert.equal(b.sample, boardView);
+  assert.deepEqual(b.tip, { x: 50, y: 100 });
+  const manual = { id: 'm', view: 'board', size: 900, box: boardView.box };
+  assert.equal(sampleForTip(manual, { x: 700, y: 300 }).sample, manual);
+});
+
+test('Liste zeigt die gezählte Zahl', () => {
+  const r = { item: { guessLabel: '5', camName: '' }, loc: { label: 'T20' } };
+  assert.equal(rowLabel(r), 'T20');
+  assert.match(rowSource(r), /sah 5, gezählt T20/);
+  assert.match(rowSource({ item: { manual: 'übersehen', guessLabel: '1' }, loc: null }), /von Hand/);
+});

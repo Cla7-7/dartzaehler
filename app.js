@@ -12,7 +12,7 @@ import {
 import * as store from './storage.js';
 import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
-import { Reviewer } from './review.js';
+import { Reviewer, locateDart as locateVisit } from './review.js';
 import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS } from './pair.js';
 import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
@@ -282,12 +282,13 @@ function scoringCamera() {
  */
 function requestCapture(dart, reason, ref) {
   const cam = scoringCamera();
-  if (!cam || (reason === 'übersehen' && dart.seg === 0)) return;
+  if (!cam || (reason === 'übersehen' && dart.seg === 0)) return null;
+  const id = `hand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
   cameraLink.send({
     type: 'capture', to: cam === 'alt' ? undefined : cam,
-    id: `hand-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-    ref: ref || undefined, reason, label: dartLabel(dart),
+    id, ref: ref || undefined, reason, label: dartLabel(dart),
   });
+  return id;
 }
 
 function enterDart(seg, forcedMult) {
@@ -296,7 +297,9 @@ function enterDart(seg, forcedMult) {
     // Wert für den nachgefragten Kamera-Dart (statt eines neuen Darts).
     if (!isValidDart({ seg, mult })) return;
     ui.askManual = false;
-    requestCapture({ seg, mult }, 'korrigiert', askQueue.current?.msg.id);
+    const ref = askQueue.current?.msg.id;
+    const hid = requestCapture({ seg, mult }, 'korrigiert', ref);
+    if (hid && ref) handDarts.set(hid, { ref }); // Dart steht erst nach der Antwort im Spiel
     ui.mod = 1;
     askQueue.answer({ seg, mult });
     return;
@@ -309,7 +312,10 @@ function enterDart(seg, forcedMult) {
   if (ui.editIndex !== null) {
     const camId = [...cameraDarts].find(([, i]) => i === ui.editIndex)?.[0];
     const old = game.darts[ui.editIndex];
-    if (camId && (old.seg !== dart.seg || old.mult !== dart.mult)) requestCapture(dart, 'korrigiert', camId);
+    if (camId && (old.seg !== dart.seg || old.mult !== dart.mult)) {
+      const hid = requestCapture(dart, 'korrigiert', camId);
+      if (hid) handDarts.set(hid, ui.editIndex);
+    }
     game.darts[ui.editIndex] = dart;
     ui.newDart = ui.editIndex;
     ui.editIndex = null;
@@ -324,7 +330,10 @@ function enterDart(seg, forcedMult) {
 
   const before = play(game);
   if (before.finished) return;
-  if (dartSource !== 'kamera') requestCapture(dart, 'übersehen');
+  if (dartSource !== 'kamera') {
+    const hid = requestCapture(dart, 'übersehen');
+    if (hid) handDarts.set(hid, game.darts.length);
+  }
   game.darts.push(dart);
   ui.newDart = game.darts.length - 1;
   ui.mod = 1;
@@ -336,7 +345,7 @@ function enterDart(seg, forcedMult) {
   const end = visitSpeech(info, endOpts);
   speak({ alts: dartClips(dart), text: dartSpeech(dart) }, dartSource);
   if (end) speak({ alts: visitClips(info, endOpts), text: end }, dartSource); // eigene Ansage, damit eine kurze Pause entsteht
-  if (after.finished) { hideToast(); refreshTrainNew(); if (reviewer.count) reviewer.open(); }
+  if (after.finished) { hideToast(); refreshTrainNew(); if (reviewer.count) reviewer.open(true); }
   else if (info) {
     if (info.bust) showToast(`${info.name}: Bust`, 'bust');
     else if (isCT(game)) showToast(`${info.name}: ${marksText(info.total)}${info.given ? ` · ${info.given} verteilt` : ''}`);
@@ -397,6 +406,29 @@ const askQueue = new AskQueue({
 
 // Kamera-Dart-ID -> Index in game.darts (für Korrekturen aus dem Trainingsmodus)
 const cameraDarts = new Map();
+// Von Hand eingetragene Darts: Aufnahme-ID -> Index in game.darts (oder { ref } = Kamera-Dart der Nachfrage)
+const handDarts = new Map();
+
+/** Index in game.darts zu einem Trainingsbild, falls bekannt. */
+function sampleDartIndex(item) {
+  if (cameraDarts.has(item.id)) return cameraDarts.get(item.id);
+  if (item.partner && cameraDarts.has(item.partner.id)) return cameraDarts.get(item.partner.id);
+  const h = handDarts.get(item.id);
+  if (h == null) return null;
+  return typeof h === 'number' ? h : cameraDarts.get(h.ref) ?? null;
+}
+
+/** Zu welcher Aufnahme gehört das Trainingsbild? (für das Markieren pro Aufnahme) */
+function locateSample(item) {
+  if (!game) return null;
+  const idx = sampleDartIndex(item);
+  if (idx == null || !game.darts[idx]) {
+    // Kamera-Dart noch in der Nachfrage: kurz warten, dann allein markieren.
+    return !item.manual && idx == null && !play(game).finished ? { pending: true } : null;
+  }
+  const loc = locateVisit(play(game), idx);
+  return loc ? { ...loc, label: dartLabel(game.darts[idx]) } : null;
+}
 
 const reviewer = new Reviewer((sample, tip) => {
   // Von Hand eingetragener Dart ohne markierte Spitze: kein brauchbares Beispiel
@@ -407,10 +439,10 @@ const reviewer = new Reviewer((sample, tip) => {
   if (partner) {
     const ptip = tip ? boardToSample(partner, sampleToBoard(sample, tip)) : null;
     if (!tip || ptip) saveTrainingSample(partner, ptip, 'übertragen');
-    else reviewer.add(partner); // liegt außerhalb ihres Ausschnitts: dort selbst markieren
+    else reviewer.add({ ...partner, alone: true }); // liegt außerhalb ihres Ausschnitts: dort selbst markieren
   }
   render();
-});
+}, locateSample);
 
 // Zwei Kameras im Training: Bilder desselben Darts zusammenführen (pair.js).
 const pairs = new PairBuffer();
@@ -419,11 +451,9 @@ ui.autoPairs = 0; // ohne Markieren gespeicherte Würfe (beide Kameras einig)
 
 function queueSample(sample) {
   reviewer.add(sample);
-  // Nach jeder Aufnahme (3 Darts oder Spielerwechsel) markieren lassen.
-  const st = game ? play(game) : null;
-  const visitOpen = st && !st.finished && st.currentVisit && st.currentVisit.darts.length > 0;
-  // Von Hand eingetragen: gleich markieren, man steht ja gerade am iPad.
-  if (sample.manual || reviewer.count >= 3 || !visitOpen) reviewer.open();
+  // Markiert wird pro Aufnahme: das Fenster öffnet, sobald sie fertig geworfen ist
+  // (auch über render(), wenn der letzte Dart erst danach eingetragen wird).
+  reviewer.open();
 }
 
 function flushPairs() {
@@ -702,6 +732,8 @@ function render() {
   else app.innerHTML = renderSetup();
   if (ui.askDelete) app.insertAdjacentHTML('beforeend', renderDeleteAsk());
   showTapFeedback();
+  // Fertig geworfene Aufnahme mit Trainingsbildern: Markier-Fenster öffnen.
+  if (reviewer.count && !reviewer.isOpen && !calibrator.isOpen) reviewer.open();
 }
 
 // Rückmeldung beim Tippen: Da jeder Tipp alles neu zeichnet, würde ein
@@ -1352,7 +1384,7 @@ app.addEventListener('click', (e) => {
       break;
     case 'camera-on': startCameraLink(); break;
     case 'camera-off': stopCameraLink(); break;
-    case 'open-review': reviewer.open(); break;
+    case 'open-review': reviewer.open(true); break;
     case 'cam-calib': startRemoteCalibration(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
     case 'cam-auto': calibrator.onAuto(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
     case 'cam-train':
