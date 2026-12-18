@@ -8,7 +8,7 @@ export const NET_SIZE = 640; // Eingang des Netzes
 const TRAIN_SIZE = 1280; // Bildgröße, mit der das Netz trainiert wurde
 // Nachtraining 1 (17.12.): dartscribe-Netz mit Fabians ~260 markierten Darts im
 // Maßstab des Board-Fensters (WIN_PER_BOARD) weitertrainiert, siehe models/README.md.
-export const TIP_FILE = 'tip640-n1.onnx';
+export const TIP_FILE = 'tip640-n2.onnx';
 
 const base = new URL('./', import.meta.url).href;
 let loading = null;
