@@ -1,9 +1,13 @@
 // Zeichenhilfen fürs Board, genutzt von der Kamera-Seite und vom iPad.
 
 import { CALIB_POINTS, RING, SEGMENTS, applyH } from './vision.js';
+import { uprightText } from './turn.js';
 
-/** Board-Drahtgitter zeichnen. toImage: Board -> Quellbild, f: Quellbild -> Bildschirm ({ox, oy, k}). */
-export function drawBoard(ctx, toImage, f, color = 'rgba(255,230,0,0.9)', lineWidth = 1.2, fontSize = 13) {
+/**
+ * Board-Drahtgitter zeichnen. toImage: Board -> Quellbild, f: Quellbild -> Bildschirm ({ox, oy, k}).
+ * turn: Vierteldrehungen der Anzeige (Zahlen bleiben aufrecht).
+ */
+export function drawBoard(ctx, toImage, f, color = 'rgba(255,230,0,0.9)', lineWidth = 1.2, fontSize = 13, turn = 0) {
   const P = (x, y) => { const p = applyH(toImage, x, y); return [f.ox + p.x * f.k, f.oy + p.y * f.k]; };
   ctx.strokeStyle = color;
   ctx.lineWidth = lineWidth;
@@ -31,7 +35,7 @@ export function drawBoard(ctx, toImage, f, color = 'rgba(255,230,0,0.9)', lineWi
   SEGMENTS.forEach((n, k) => {
     const t = (k * 18 * Math.PI) / 180;
     const [x, y] = P(190 * Math.sin(t), 190 * Math.cos(t));
-    ctx.fillText(String(n), x, y);
+    uprightText(ctx, turn, String(n), x, y);
   });
 }
 

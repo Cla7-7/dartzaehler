@@ -14,6 +14,7 @@
 // in Node-Tests läuft. Das Laden der Netze steht in autocalib-run.js.
 
 import { RING, CALIB_POINTS, applyH, invertH } from './vision.js';
+import { boardTurns } from './turn.js';
 
 export const CROSS_SIZE = 960;
 export const ORIENT_SIZE = 512;
@@ -442,6 +443,9 @@ export function placementHints(toImage, vw, vh) {
   // Größe in 1080p-Pixeln: ab ca. 600 px Durchmesser sieht das Netz die Spitzen gut.
   const size = (Math.max(xmax - xmin, ymax - ymin) * 1920) / Math.max(vw, vh);
   if (size < 450) hints.push('Das Board ist im Bild klein. Steht das Handy näher am Board, erkennt die Kamera die Spitzen sicherer.');
+  // Handy seitlich oder kopfüber: „oben/unten/links“ im Kamerabild passt nicht
+  // zur gedrehten Anzeige am iPad, dann nur der Größen-Tipp.
+  if (boardTurns(CALIB_POINTS.map((p) => applyH(toImage, p.x, p.y)))) return hints;
   // Board weit weg von der Bildmitte: Zoom würde es abschneiden.
   const ox = ((xmin + xmax) / 2 - vw / 2) / (vw / 2), oy = ((ymin + ymax) / 2 - vh / 2) / (vh / 2);
   if (Math.abs(oy) > 0.3 && Math.abs(oy) >= Math.abs(ox)) {

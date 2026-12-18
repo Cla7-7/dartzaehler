@@ -417,3 +417,10 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .rec-chip.done { background: #e7f5ea; border-color: #9fd3ab; }
 .rec-chip.cur { outline: 3px solid var(--accent); }
 .pw-input { flex: 1; font-size: 18px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 10px; }
+/* Markieren: Zahl ändern (Version 47) */
+.rv-now .btn.small { width: 100%; margin-top: 8px; }
+.rv-picker { display: flex; flex-direction: column; gap: 8px; }
+.rv-tabs { display: flex; gap: 6px; }
+.rv-tabs .btn { flex: 1; padding-left: 4px; padding-right: 4px; }
+.rv-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
+.rv-num { padding: 10px 0; font-size: 20px; font-weight: 700; min-width: 0; }

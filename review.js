@@ -6,6 +6,10 @@
 // der geworfenen Zahl. Das Fenster ist unabhängig vom Rest der Oberfläche,
 // die bei jedem Tipp neu gezeichnet wird.
 
+import { calibrate, applyH, scoreAt } from './vision.js';
+import { dartLabel } from './logic.js';
+import { boardTurns, unturnPoint, applyTurn, uprightText } from './turn.js';
+
 /** Unverortete Darts (z. B. Nachfrage noch offen) warten so lange auf ihre Aufnahme. */
 export const LOCATE_WAIT_MS = 15000;
 
@@ -14,10 +18,14 @@ export class Reviewer {
    * onDone(sample, tip | null): tip in Pixeln des Bilds von sample, null = kein Dart.
    * locate(item): { key, player, visitNo, nr, closed, label } | { pending: true } | null
    *   (null: Dart gehört zu keiner Aufnahme, wird allein markiert).
+   * relabel(item, dart): Zahl des Darts im Spiel ändern, liefert die neue Anzeige oder null.
    */
-  constructor(onDone, locate = () => null) {
+  constructor(onDone, locate = () => null, relabel = null) {
     this.onDone = onDone;
     this.locate = locate;
+    this.relabel = relabel;
+    this.picking = false; // Zahlenauswahl „Zahl ändern“ offen
+    this.pickMult = 1;
     this.queue = [];
     this.group = null;
     this.el = null;
@@ -113,6 +121,7 @@ export class Reviewer {
     const r = this.row;
     if (this.mode === 'crop' && !r.own.crop) this.mode = 'board';
     if (!this.group.pic) this.mode = 'crop';
+    this.picking = false;
     const note = this.el?.querySelector('.rv-note');
     if (note) { note.value = ''; this.el.querySelector('.rv-problem').hidden = true; }
     this.resetView();
@@ -174,6 +183,10 @@ export class Reviewer {
         note.value = note.value.includes(t) ? note.value : [t, note.value].filter(Boolean).join(', ');
         return;
       }
+      const set = e.target.closest('[data-rv-set]');
+      if (set) { const [seg, mult] = set.dataset.rvSet.split(',').map(Number); this.setValue({ seg, mult }); return; }
+      const mult = e.target.closest('[data-rv-mult]');
+      if (mult) { this.pickMult = Number(mult.dataset.rvMult); this.refresh(); return; }
       const pick = e.target.closest('[data-rv-row]');
       if (pick) {
         const i = Number(pick.dataset.rvRow);
@@ -184,6 +197,7 @@ export class Reviewer {
       if (!b) return;
       const a = b.dataset.rv;
       if (a === 'later') { this.later(); return; }
+      if (a === 'pick') { this.picking = !this.picking; this.pickMult = 1; this.refresh(); return; }
       if (a === 'board') { this.mode = this.mode === 'board' ? 'crop' : 'board'; this.resetView(); this.refresh(); return; }
       if (a === 'unzoom') { this.resetView(); this.draw(); return; }
       if (a === 'problem') { const p = el.querySelector('.rv-problem'); p.hidden = !p.hidden; if (!p.hidden) note.focus(); return; }
@@ -194,8 +208,8 @@ export class Reviewer {
       return { x: ((e.clientX - r.left) / r.width) * this.canvas.width, y: ((e.clientY - r.top) / r.height) * this.canvas.height };
     };
     const setTip = (e) => {
-      const row = this.row;
-      if (row) row.tip = toVideo(this.viewImg, toImage(this.view, point(e)));
+      const row = this.row, v = this.viewImg;
+      if (row && v) row.tip = toVideo(v, unturnPoint(toImage(this.view, point(e)), v.size, v.size, viewTurn(v)));
     };
     // Ein Finger setzt die Spitze, zwei Finger zoomen und verschieben.
     const pointers = new Map();
@@ -235,6 +249,7 @@ export class Reviewer {
       this.drag = false;
       if (pointers.size < 2) pinch = null;
       this.updateZoomButton();
+      this.refresh(); // Feld unter der Markierung neu anzeigen
     };
     this.canvas.addEventListener('pointerup', up);
     this.canvas.addEventListener('pointercancel', up);
@@ -259,11 +274,16 @@ export class Reviewer {
     this.el.querySelector('#rv-title').textContent = head + (rest ? ` · danach noch ${rest}` : '');
     const total = g.rows.length;
     const now = this.el.querySelector('.rv-now');
+    const canSet = !!(r?.loc && this.relabel);
+    const mark = r ? fieldAtTip(r.item.calib, r.tip) : null;
+    const offer = canSet && mark && dartLabel(mark) !== rowLabel(r);
     now.innerHTML = r ? `
       <div class="rv-now-nr">${r.loc ? `Dart ${r.loc.nr}` : 'Dart'}${total > 1 ? ` von ${total}` : ''}</div>
       <div class="rv-now-val">${esc(rowLabel(r))}</div>
-      <div class="rv-now-sub">${esc(rowSource(r))}</div>` : '';
-    this.el.querySelector('.rv-list').innerHTML = g.rows.map((x, i) => `
+      <div class="rv-now-sub">${esc(rowSource(r))}</div>
+      ${offer ? `<button class="btn small primary rv-set-mark" data-rv-set="${mark.seg},${mark.mult}">Markierung liegt in ${esc(dartLabel(mark))}: auf ${esc(dartLabel(mark))} ändern</button>` : ''}
+      ${canSet ? `<button class="btn small rv-pick-btn" data-rv="pick">${this.picking ? 'Zahl lassen' : 'Zahl ändern'}</button>` : ''}` : '';
+    this.el.querySelector('.rv-list').innerHTML = canSet && this.picking ? pickerHTML(this.pickMult) : g.rows.map((x, i) => `
       <button class="rv-row${i === this.active ? ' active' : ''} ${x.state}" data-rv-row="${i}" ${x.state !== 'open' ? 'disabled' : ''}>
         <span class="rv-badge">${x.loc?.nr ?? i + 1}</span>
         <span class="rv-val">${esc(rowLabel(x))}</span>
@@ -293,6 +313,8 @@ export class Reviewer {
     ctx.fillStyle = '#000';
     ctx.fillRect(0, 0, v.size, v.size);
     ctx.setTransform(z.z, 0, 0, z.z, z.ox, z.oy);
+    const turn = viewTurn(v);
+    applyTurn(ctx, v.size, v.size, turn); // Handy gedreht: Board richtig herum, gezeichnet wird in Bildpixeln
     ctx.drawImage(v.img, 0, 0, v.size, v.size);
     // Markierungen bleiben beim Zoomen gleich groß auf dem Bildschirm.
     const u = v.size / (this.mode === 'board' ? 640 : 320) / z.z;
@@ -303,7 +325,7 @@ export class Reviewer {
       ctx.fillStyle = '#fff';
       ctx.font = `bold ${13 * u}px -apple-system, sans-serif`;
       ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
-      ctx.fillText(text, bx, by + 0.5 * u);
+      uprightText(ctx, turn, text, bx, by + 0.5 * u);
       ctx.textAlign = 'left';
     };
     this.group.rows.forEach((r, i) => {
@@ -344,6 +366,19 @@ export class Reviewer {
     badge(t, String(r.loc?.nr ?? this.active + 1), '#ff2a2a');
   }
 
+  /** Zahl des aktiven Darts im Spiel ändern (falsch vorgeschlagenes Feld). */
+  setValue(dart) {
+    const r = this.row;
+    if (!r?.loc || !this.relabel) return;
+    const from = rowLabel(r);
+    const label = this.relabel(r.item, dart);
+    if (!label) return;
+    r.loc = { ...r.loc, label };
+    if (from !== label) r.relabel = { from: r.relabel?.from || from, to: label };
+    this.picking = false;
+    this.refresh();
+  }
+
   /** Aktiven Dart speichern (Spitze oder „Kein Dart“) und zum nächsten. */
   finish(isDart) {
     const r = this.row;
@@ -351,6 +386,7 @@ export class Reviewer {
     const note = this.el?.querySelector('.rv-note')?.value.trim();
     const { sample, tip } = isDart ? sampleForTip(r.item, r.tip) : { sample: r.item, tip: null };
     if (note) sample.note = note.slice(0, 200);
+    if (r.relabel) sample.relabel = r.relabel;
     r.state = isDart ? 'done' : 'skip';
     this.onDone(sample, tip);
     const next = this.group.rows.findIndex((x, i) => x.state === 'open' && i > this.active);
@@ -432,6 +468,37 @@ export function sampleForTip(item, tipVideo) {
   }
   if (v.board) return { sample: v.board.sample, tip: round(fromVideo(v.board, tipVideo)) };
   return { sample: item, tip: round(fromVideo(v.crop, tipVideo)) };
+}
+
+/** Vierteldrehungen für die Anzeige eines Bilds (aus den Kalibrierpunkten seiner Kamera). */
+export function viewTurn(view) {
+  return boardTurns(view?.sample?.calib) || 0;
+}
+
+/** Feld unter einer Spitze (Kamerapixel) laut Kalibrierung, sonst null. */
+export function fieldAtTip(calib, tip) {
+  if (!Array.isArray(calib) || calib.length !== 4 || !tip) return null;
+  const cal = calibrate(calib);
+  if (!cal) return null;
+  const b = applyH(cal.toBoard, tip.x, tip.y);
+  return Number.isFinite(b.x) && Number.isFinite(b.y) ? scoreAt(b.x, b.y) : null;
+}
+
+/** Zahlenauswahl für „Zahl ändern“: Single/Double/Triple, 1–20, 25, Bull, daneben. */
+export function pickerHTML(mult) {
+  const m = [1, 2, 3].includes(mult) ? mult : 1;
+  const tabs = [[1, 'Single'], [2, 'Double'], [3, 'Triple']]
+    .map(([k, t]) => `<button class="btn small${k === m ? ' primary' : ''}" data-rv-mult="${k}">${t}</button>`).join('');
+  const nums = Array.from({ length: 20 }, (_, i) => `<button class="btn rv-num" data-rv-set="${i + 1},${m}">${i + 1}</button>`).join('');
+  return `<div class="rv-picker">
+    <div class="rv-tabs">${tabs}</div>
+    <div class="rv-nums">${nums}</div>
+    <div class="rv-tabs">
+      <button class="btn small" data-rv-set="25,1">25</button>
+      <button class="btn small" data-rv-set="25,2">Bull</button>
+      <button class="btn small" data-rv-set="0,1">Daneben</button>
+    </div>
+  </div>`;
 }
 
 const round = (p) => ({ x: +p.x.toFixed(1), y: +p.y.toFixed(1) });

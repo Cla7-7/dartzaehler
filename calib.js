@@ -3,6 +3,10 @@
 
 import { CALIB_POINTS, calibrate } from './vision.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
+import { boardTurns, turnSize, unturnPoint, applyTurn } from './turn.js';
+
+// Zuletzt bekannte Drehung je Kamera (für Bilder ohne Kalibrierpunkte).
+const lastTurn = new Map();
 
 export class Calibrator {
   /** onSend(points, w, h, cam) schickt die Punkte (Standbild-Pixel), onSnap(cam) fordert ein neues Bild an. */
@@ -20,6 +24,8 @@ export class Calibrator {
     this.dirty = false; // Punkte von Hand verändert
     this.full = false; // ganzes Kamerabild statt nur Board-Ausschnitt
     this.crop = null; // Ausschnitt des aktuellen Standbilds im Video
+    this.turn = 0; // Vierteldrehungen der Anzeige (Handy seitlich oder kopfüber)
+    this.turnManual = false; // per Taste „Drehen“ festgelegt
   }
 
   get isOpen() { return !!this.el; }
@@ -47,6 +53,11 @@ export class Calibrator {
       this.crop = crop;
       this.frame = { ...frame, img };
       if (!this.points.length && frame.points?.length === 4) this.points = frame.points.map((p) => ({ ...p }));
+      if (!this.turnManual) {
+        const t = boardTurns(frame.points);
+        if (t !== null) lastTurn.set(this.cam || frame.cam, t);
+        this.turn = t ?? lastTurn.get(this.cam || frame.cam) ?? 0;
+      }
       this.open();
     };
     img.src = frame.image;
@@ -71,6 +82,7 @@ export class Calibrator {
           <button class="btn ghost" data-cb="close">Abbrechen</button>
           <button class="btn" data-cb="snap">Neues Bild</button>
           <button class="btn" data-cb="full">Ganzes Bild</button>
+          <button class="btn" data-cb="turn" title="Bild drehen, wenn das Handy seitlich oder kopfüber steht">Drehen ↻</button>
           <button class="btn" data-cb="auto">Automatisch</button>
           <button class="btn" data-cb="undo">Letzten Punkt löschen</button>
           <span class="spacer"></span>
@@ -88,6 +100,7 @@ export class Calibrator {
       else if (a === 'auto') { const cam = this.cam; this.close(); this.onAuto?.(cam); }
       else if (a === 'snap') { this.frame = null; this.render(); this.onSnap(this.cam, this.full); }
       else if (a === 'full') { this.full = !this.full; this.frame = null; this.render(); this.onSnap(this.cam, this.full); }
+      else if (a === 'turn') { this.turn = (this.turn + 1) % 4; this.turnManual = true; lastTurn.set(this.cam, this.turn); this.render(); }
       else if (a === 'undo') { this.points.pop(); this.dirty = true; this.render(); }
       else if (a === 'send' && this.auto !== null && !this.dirty) this.close(); // automatische Kalibrierung passt
       else if (a === 'send' && this.points.length === 4 && this.frame) {
@@ -97,7 +110,8 @@ export class Calibrator {
     });
     const toImage = (e) => {
       const r = this.canvas.getBoundingClientRect();
-      return { x: ((e.clientX - r.left) / r.width) * this.canvas.width, y: ((e.clientY - r.top) / r.height) * this.canvas.height };
+      const p = { x: ((e.clientX - r.left) / r.width) * this.canvas.width, y: ((e.clientY - r.top) / r.height) * this.canvas.height };
+      return this.frame ? unturnPoint(p, this.frame.w, this.frame.h, this.turn) : p;
     };
     this.canvas.addEventListener('pointerdown', (e) => {
       if (!this.frame) return;
@@ -154,14 +168,16 @@ export class Calibrator {
     this.canvas.hidden = !this.frame;
     if (!this.frame) return;
     const f = this.frame, c = this.canvas;
-    c.width = f.w; c.height = f.h;
-    c.style.aspectRatio = `${f.w} / ${f.h}`;
+    const ds = turnSize(f.w, f.h, this.turn);
+    c.width = ds.w; c.height = ds.h;
+    c.style.aspectRatio = `${ds.w} / ${ds.h}`;
     const ctx = c.getContext('2d');
+    applyTurn(ctx, f.w, f.h, this.turn); // ab hier in Pixeln des Kamerabilds
     ctx.drawImage(f.img, 0, 0, f.w, f.h);
     const u = Math.max(f.w, f.h) / 900; // Strichstärke passend zur Bildgröße
     if (n === 4) {
       const cal = calibrate(this.points);
-      if (cal) drawBoard(ctx, cal.toImage, { ox: 0, oy: 0, k: 1 }, 'rgba(255,230,0,0.9)', 1.5 * u, 16 * u);
+      if (cal) drawBoard(ctx, cal.toImage, { ox: 0, oy: 0, k: 1 }, 'rgba(255,230,0,0.9)', 1.5 * u, 16 * u, this.turn);
     }
     this.points.forEach((p, i) => {
       ctx.strokeStyle = '#fff';
@@ -206,6 +222,7 @@ export class Calibrator {
     this.crop = null;
     this.full = false;
     this.drag = null;
+    this.turnManual = false;
     this.onClose?.();
   }
 }
