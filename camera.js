@@ -13,7 +13,7 @@ import {
 import { dartLabel } from './logic.js';
 import { showVersion, versionOf } from './version.js';
 // Name des Spitzen-Netzes für Trainingsexporte (neues Netz: hier umbenennen).
-const TIP_MODEL = 'tip640';
+const TIP_MODEL = 'tip640-n1';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
@@ -856,7 +856,10 @@ function loop() {
 
 let nextId = 1;
 const NET_FRAMES = 3; // so viele Bilder nach dem Einschlag wertet das Netz aus
-const NET_SURE = 0.5; // ab dieser Netz-Sicherheit gilt die kleine Unsicherheit
+// Ab dieser Netz-Sicherheit gilt die kleine Unsicherheit. Das nachtrainierte Netz
+// (tip640-n1) gibt vorsichtigere Werte aus als das Original: an den zurückgehaltenen
+// Darts ist es ab 0,35 so oft richtig (40 von 46) wie das Original ab 0,5 (20 von 23).
+const NET_SURE = 0.35;
 const NET_WEAK = 0.3; // darunter fragt das iPad nach
 const TIP_PX_NET = 6;
 const TIP_PX_NET_UNSURE = 9;

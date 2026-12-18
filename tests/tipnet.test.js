@@ -89,3 +89,11 @@ test('Fenster wächst mit dem Board, nicht mit dem Video', () => {
   setBoardSize(0);
   assert.equal(tipWindow(2160, 3840, 0, 0).side, 1920);
 });
+
+test('Spitzen-Netz: die geladene Datei liegt im Repo und steht in models/README.md', async () => {
+  const { TIP_FILE } = await import('../tipnet.js');
+  const fs = await import('node:fs');
+  const dir = new URL('../models/', import.meta.url);
+  assert.ok(fs.existsSync(new URL(TIP_FILE, dir)), TIP_FILE);
+  assert.ok(fs.readFileSync(new URL('README.md', dir), 'utf8').includes(TIP_FILE));
+});

@@ -1,2 +1,3 @@
 datum,modell,testsatz,getroffen,gesamt,abstand_px,bemerkung
 2026-12-16,tip640.onnx,1,35,39,20.2,dartscribe-Original (Start)
+2026-12-17,tip640-n1.onnx,1,29,39,30.4,Nachtraining 1 (260 Darts). Alter Testsatz nutzt festes 960er Fenster, die App seit V42 das Board-Fenster; im App-Maßstab 29/39 statt 20/39 und V42-Darts 30/47 statt 13/47
