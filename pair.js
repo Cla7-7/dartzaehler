@@ -96,10 +96,14 @@ export function trainingToggleTarget(cams) {
 }
 
 /**
- * Neu verbundene Kamera ohne Training, während eine andere sammelt:
- * dann soll sie mitsammeln (true). Nur beim ersten Lebenszeichen, damit
- * gemeinsames Ausschalten nicht wieder rückgängig gemacht wird.
+ * Trainingsmodus gilt am iPad für alle Kameras gemeinsam (Fabian, 18.12.).
+ * wanted: gewünschter Zustand am iPad (null = noch unbekannt), reported: was
+ * eine Kamera gerade meldet, byUser: am Handy selbst umgeschaltet.
+ * Ergebnis: neuer Wunsch, `send` = Wert für diese Kamera (oder null),
+ * `all` = an alle Kameras schicken.
  */
-export function joinTraining(cams, camId, training, isNew) {
-  return !!isNew && !training && cams.some(([id, x]) => id !== camId && x.training);
+export function syncTraining(wanted, reported, byUser = false) {
+  if (byUser) return { wanted: reported, send: null, all: true };
+  if (wanted == null) return reported ? { wanted: true, send: null, all: true } : { wanted: null, send: null, all: false };
+  return { wanted, send: reported !== wanted ? wanted : null, all: false };
 }

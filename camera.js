@@ -133,9 +133,10 @@ setInterval(() => { if (link.code) sendStatus(); }, 10000);
 const FRAME_MAX = 1280;
 const RETRY_WAITS = [5, 5, 10, 15, 30]; // Sekunden bis zum nächsten automatischen Versuch // längste Seite des Standbilds fürs iPad
 
-function sendStatus() {
+function sendStatus(extra = {}) {
   if (!link.code) return;
   send({
+    ...extra,
     type: 'status',
     mode: s.mode,
     video: !!video.videoWidth,
@@ -1085,7 +1086,7 @@ function setTraining(on) {
 $('btn-train').addEventListener('click', () => {
   s.training = !s.training;
   save();
-  sendStatus();
+  sendStatus({ trainingByUser: true }); // am Handy umgeschaltet: iPad übernimmt es für alle Kameras
   renderTraining();
   if (s.training && s.linkState.state !== 'verbunden' && !s.localLink) {
     showMessage('Für das Training muss das iPad verbunden sein (Code oben eingeben).');
