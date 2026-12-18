@@ -444,7 +444,35 @@ const reviewer = new Reviewer((sample, tip) => {
     else reviewer.add({ ...partner, alone: true }); // liegt außerhalb ihres Ausschnitts: dort selbst markieren
   }
   render();
-}, locateSample);
+}, locateSample, relabelSample);
+
+/**
+ * Beim Markieren: Zahl eines Darts im Spiel ändern (Kamera schlug z. B. 5 vor,
+ * es war 12). Liefert die neue Anzeige oder null, wenn das nicht geht.
+ */
+function relabelSample(item, dart) {
+  if (!game || !isValidDart(dart)) return null;
+  const idx = sampleDartIndex(item);
+  if (idx == null || !game.darts[idx]) return null;
+  const old = game.darts[idx];
+  if (old.seg === dart.seg && old.mult === dart.mult) return dartLabel(dart);
+  if (isCT(game) && dart.seg !== 0 && !isTarget(dart.seg)) { showToast(`${dartLabel(dart)} zählt bei Cut Throat nicht`, 'bust'); return null; }
+  const was = play(game);
+  const darts = game.darts.slice();
+  darts[idx] = dart;
+  const after = play({ ...game, darts });
+  // Ein beendetes Spiel bleibt beendet (Statistik ist schon gespeichert).
+  if (was.finished && (!after.finished || after.winner !== was.winner)) {
+    showToast('Spiel ist schon vorbei, Ergebnis bleibt', 'bust');
+    return null;
+  }
+  game.darts = after.finished ? darts.slice(0, after.usedDarts) : darts;
+  ui.newDart = idx;
+  persistGame();
+  speak({ alts: dartClips(dart), text: `Geändert: ${dartSpeech(dart)}` }, 'tipp');
+  render();
+  return dartLabel(dart);
+}
 
 // Zwei Kameras im Training: Bilder desselben Darts zusammenführen (pair.js).
 const pairs = new PairBuffer();
@@ -517,6 +545,7 @@ async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
       cam: sample.cam || null,
       replay: rp ? { w: rp.w, h: rp.h, crop: rp.crop, scale: rp.scale, threshold: rp.threshold, tip: rp.tip, netTip: rp.netTip || null, known: rp.known || null } : null,
       manual: sample.manual || null, // 'übersehen' | 'korrigiert': Wert kam von Hand
+      relabel: sample.relabel || null, // beim Markieren Zahl geändert: { from, to }
       note: sample.note || null, // „Problem melden“ beim Markieren: Freitext (Kamera hing …)
       cameraLabel: sample.cameraLabel || null,
       camVersion: sample.camVersion || null, // Version der Kamera-Seite beim Wurf

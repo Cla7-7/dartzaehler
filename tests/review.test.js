@@ -47,3 +47,18 @@ test('Liste zeigt die gezählte Zahl', () => {
   assert.match(rowSource(r), /sah 5, gezählt T20/);
   assert.match(rowSource({ item: { manual: 'übersehen', guessLabel: '1' }, loc: null }), /von Hand/);
 });
+
+test('Zahl ändern: Feld unter der Markierung und Zahlenauswahl', async () => {
+  const { fieldAtTip, pickerHTML } = await import('../review.js');
+  const { CALIB_POINTS } = await import('../vision.js');
+  // Kamerabild = Board in mm, um 500 px verschoben, y nach unten.
+  const calib = CALIB_POINTS.map((p) => ({ x: 500 + p.x, y: 500 - p.y }));
+  const t = (-36 * Math.PI) / 180; // 12 liegt links oben bei -36°
+  const tip = { x: 500 + 130 * Math.sin(t), y: 500 - 130 * Math.cos(t) };
+  assert.deepEqual(fieldAtTip(calib, tip), { seg: 12, mult: 1 });
+  assert.deepEqual(fieldAtTip(calib, { x: 500, y: 500 }), { seg: 25, mult: 2 });
+  assert.equal(fieldAtTip(null, tip), null);
+  const html = pickerHTML(3);
+  assert.ok(html.includes('data-rv-set="12,3"'));
+  assert.ok(html.includes('data-rv-set="25,2"') && html.includes('data-rv-set="0,1"'));
+});
