@@ -13,7 +13,7 @@ import * as store from './storage.js';
 import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
 import { Reviewer, locateDart as locateVisit } from './review.js';
-import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS } from './pair.js';
+import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS, trainingState, trainingToggleTarget, syncTraining } from './pair.js';
 import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
@@ -157,6 +157,7 @@ const ui = {
   newDart: null, // Index des gerade eingegebenen Darts, sein Feld springt kurz auf
   camera: { state: 'aus', cameras: 0, error: null, code: '' }, // Verbindung zur Dart-Kamera
   cams: new Map(), // Kameras nach Kennung: { name, mode, video, calibrated, training, seen }
+  trainWanted: settings.training ?? null, // Trainingsmodus für alle Kameras (null = noch nicht festgelegt)
   scoringCam: null, // Kamera, deren Darts ins Spiel gehen (die anderen sammeln nur Trainingsbilder)
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
   trainNew: null, // { total, manual }: seit dem letzten Export dazugekommen
@@ -542,6 +543,13 @@ async function saveTrainingSample(sample, tip, labelSource = 'markiert') {
   render();
 }
 
+/** Trainingsmodus für alle Kameras festlegen (am iPad gespeichert). all: gleich an alle schicken. */
+function setTrainWanted(on, all) {
+  ui.trainWanted = on;
+  store.saveSettings({ ...store.loadSettings(), training: on });
+  if (all && on != null) cameraLink?.send({ type: 'training', on });
+}
+
 const CAM_STALE_MS = 30000; // so lange ohne Lebenszeichen gilt eine Kamera als weg
 
 /** Verbundene Kameras (mit Lebenszeichen in den letzten 30 s), älteste zuerst. */
@@ -595,6 +603,10 @@ function onCameraMessage(msg, reply) {
     const auto = !!msg.auto;
     const wasAuto = !!cam.auto;
     Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training, auto });
+    // Trainingsmodus gilt für alle Kameras gemeinsam: abweichende Kamera angleichen.
+    const sync = syncTraining(ui.trainWanted, !!msg.training, !!msg.trainingByUser);
+    if (sync.wanted !== ui.trainWanted) setTrainWanted(sync.wanted, sync.all);
+    if (sync.send != null) reply({ type: 'training', on: sync.send, to: msg.cam || undefined });
     // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
     // Solange es sich selbst kalibriert, abwarten.
     const waiting = msg.mode === 'calibrate' && msg.video && !auto;
@@ -639,7 +651,11 @@ function onCameraMessage(msg, reply) {
   if (msg.type !== 'dart') return;
   const answer = (note) => reply({ type: 'ack', id: msg.id, note });
   // Mehrere Kameras: nur eine zählt, die anderen liefern nur Trainingsbilder.
-  if (ui.scoringCam !== camId) { answer('nur Training'); return; }
+  if (ui.scoringCam !== camId) {
+    answer('nur Training');
+    logCameraEvent('nur-training', camName(camId)); // im Export sichtbar: weitere Kamera war verbunden und hat Darts gesehen
+    return;
+  }
   if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
   const dart = { seg: Number(msg.seg), mult: Number(msg.mult) };
   if (!isValidDart(dart)) return;
@@ -1043,7 +1059,8 @@ function renderCamera() {
   const url = new URL('camera.html', location.href).href;
   const cams = on ? activeCams() : [];
   const camOk = cams.length > 0;
-  const anyTraining = cams.some(([, x]) => x.training);
+  const train = trainingState(cams);
+  const allTraining = ui.trainWanted ?? train === 'an';
   let status = 'Aus';
   if (on) {
     if (c.cameras > 0) status = `<span class="ok">${cams.length > 1 ? `${cams.length} Kameras verbunden` : 'Kamera verbunden'}</span>`;
@@ -1064,16 +1081,16 @@ function renderCamera() {
       </ol>
       ${cams.map(([id, x]) => `<div class="row cam-row">
         <strong>${cams.length > 1 ? esc(x.name) : 'Kamera'}</strong>
-        <span class="muted">${x.auto ? 'sucht das Board …' : x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}</span>
+        <span class="muted">${x.auto ? 'sucht das Board …' : x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}${cams.length > 1 ? (x.training ? ' · sammelt Bilder' : ' · <span class="error">sammelt keine Bilder</span>') : ''}</span>
         <span class="spacer"></span>
         <button class="btn small ${x.calibrated ? '' : 'primary'}" data-action="cam-auto" data-cam="${esc(id)}" ${x.auto ? 'disabled' : ''}>Automatisch kalibrieren</button>
         <button class="btn small" data-action="cam-calib" data-cam="${esc(id)}">Von Hand</button>
       </div>`).join('')}
       <div class="train-box">
-        <strong>Trainingsmodus${camOk ? `: ${anyTraining ? '<span class="ok">an</span>' : 'aus'}` : ''}</strong>
+        <strong>Trainingsmodus${camOk ? `: ${allTraining ? `<span class="ok">an${cams.length > 1 ? ' (alle Kameras)' : ''}</span>` : 'aus'}` : ''}</strong>
         <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele${ui.autoPairs ? `, davon ${ui.autoPairs} Würfe ohne Markieren (beide Kameras einig)` : ''}. Zum Sammeln können auch zwei Handys gleichzeitig filmen (gleicher Code), gezählt wird nur mit einem. Sind sich beide einig, speichert die App den Wurf selbst; sonst markierst du einmal für beide.</span>
         <div class="row">
-          ${camOk ? `<button class="btn small ${anyTraining ? '' : 'primary'}" data-action="cam-train">${anyTraining ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
+          ${camOk ? `<button class="btn small ${allTraining ? '' : 'primary'}" data-action="cam-train">${allTraining ? 'Training ausschalten' : 'Training einschalten'}</button>` : ''}
           <button class="btn small" data-action="train-export" ${ui.trainCount ? '' : 'disabled'}>Exportieren</button>
           <button class="btn small ghost" data-action="train-clear" ${ui.trainCount ? '' : 'disabled'}>Löschen</button>
         </div>
@@ -1389,7 +1406,8 @@ app.addEventListener('click', (e) => {
     case 'cam-auto': calibrator.onAuto(el.dataset.cam === 'alt' ? null : el.dataset.cam); return;
     case 'cam-train':
       // Alle Kameras gemeinsam ein- bzw. ausschalten.
-      cameraLink?.send({ type: 'training', on: !activeCams().some(([, x]) => x.training) });
+      setTrainWanted(ui.trainWanted == null ? trainingToggleTarget(activeCams()) : !ui.trainWanted, true);
+      render();
       return;
     case 'train-export': exportTraining().catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;
     case 'train-export-new': exportTraining(true).catch((e) => showToast(`Export fehlgeschlagen: ${e.message}`)); return;

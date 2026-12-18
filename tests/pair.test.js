@@ -54,3 +54,28 @@ test('Paare: andere Kamera im Zeitfenster, Rest nach Ablauf einzeln', () => {
   assert.deepEqual(buf.flush(2000), []);
   assert.equal(buf.flush(2600).length, 1);
 });
+
+import { trainingState, trainingToggleTarget, syncTraining } from '../pair.js';
+
+test('Trainingsmodus: zweite Kamera ohne Training gilt nicht als „an“', () => {
+  const a = ['a', { training: true }], b = ['b', { training: false }];
+  assert.equal(trainingState([a]), 'an');
+  assert.equal(trainingState([a, b]), 'teils');
+  assert.equal(trainingState([b]), 'aus');
+  // Taste schaltet dann alle ein statt alle aus.
+  assert.equal(trainingToggleTarget([a, b]), true);
+  assert.equal(trainingToggleTarget([a, ['c', { training: true }]]), false);
+});
+
+test('Trainingsmodus gilt für alle Kameras gemeinsam', () => {
+  // iPad will Training: Kamera B meldet aus -> einschalten.
+  assert.deepEqual(syncTraining(true, false), { wanted: true, send: true, all: false });
+  assert.deepEqual(syncTraining(true, true), { wanted: true, send: null, all: false });
+  // Ausgeschaltet: verspätete Meldung „an“ wird wieder ausgeschaltet.
+  assert.deepEqual(syncTraining(false, true), { wanted: false, send: false, all: false });
+  // Noch kein Wunsch: erste Kamera mit Training gibt ihn vor, für alle.
+  assert.deepEqual(syncTraining(null, true), { wanted: true, send: null, all: true });
+  assert.deepEqual(syncTraining(null, false), { wanted: null, send: null, all: false });
+  // Am Handy umgeschaltet: gilt dann für alle.
+  assert.deepEqual(syncTraining(true, false, true), { wanted: false, send: null, all: true });
+});

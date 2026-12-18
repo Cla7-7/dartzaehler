@@ -78,3 +78,32 @@ export class PairBuffer {
     return out;
   }
 }
+
+/**
+ * Trainingsmodus über mehrere Kameras: `cams` = [[id, { training }], …].
+ * 'an' = alle sammeln, 'teils' = nur einige, 'aus' = keine.
+ * Anlass (18.12.): Kamera B kam später dazu und hatte das Training aus, das iPad
+ * zeigte trotzdem „an“, weil eine Kamera genügte. B lieferte kein einziges Bild.
+ */
+export function trainingState(cams) {
+  const on = cams.filter(([, x]) => x.training).length;
+  return !on ? 'aus' : on === cams.length ? 'an' : 'teils';
+}
+
+/** Ziel der Taste: sammelt nicht jede Kamera, alle einschalten, sonst alle aus. */
+export function trainingToggleTarget(cams) {
+  return trainingState(cams) !== 'an';
+}
+
+/**
+ * Trainingsmodus gilt am iPad für alle Kameras gemeinsam (Fabian, 18.12.).
+ * wanted: gewünschter Zustand am iPad (null = noch unbekannt), reported: was
+ * eine Kamera gerade meldet, byUser: am Handy selbst umgeschaltet.
+ * Ergebnis: neuer Wunsch, `send` = Wert für diese Kamera (oder null),
+ * `all` = an alle Kameras schicken.
+ */
+export function syncTraining(wanted, reported, byUser = false) {
+  if (byUser) return { wanted: reported, send: null, all: true };
+  if (wanted == null) return reported ? { wanted: true, send: null, all: true } : { wanted: null, send: null, all: false };
+  return { wanted, send: reported !== wanted ? wanted : null, all: false };
+}
