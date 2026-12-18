@@ -12,6 +12,7 @@
 const PREFIX = 'dartzaehler-v1-';
 const CHANNEL = 'dartzaehler-kamera';
 const CODE_KEY = 'dz-kamera-code';
+const OPEN_TIMEOUT_MS = 15000;
 
 let peerLib = null;
 
@@ -189,7 +190,16 @@ export class CameraLink {
     this.conn?.close();
     const conn = this.peer.connect(PREFIX + this.code, { reliable: true });
     this.conn = conn;
-    conn.on('open', () => { this.state = 'verbunden'; this.error = null; this.emit(); });
+    conn.on('open', () => { clearTimeout(this.openTimer); this.state = 'verbunden'; this.error = null; this.emit(); });
+    // Kommt die Verbindung nicht zustande (WLAN, NAT), meldet PeerJS oft gar
+    // nichts: das Handy hing dann ewig bei „verbinde …“. Nach 15 s neu versuchen.
+    clearTimeout(this.openTimer);
+    this.openTimer = setTimeout(() => {
+      if (this.conn !== conn || conn.open) return;
+      this.error = 'Keine Antwort vom iPad. Ich versuche es weiter.';
+      conn.close();
+      this.lost();
+    }, OPEN_TIMEOUT_MS);
     conn.on('data', (msg) => this.onMessage?.(msg));
     const lost = () => { if (this.conn === conn) this.lost(); };
     conn.on('close', lost);
@@ -198,7 +208,7 @@ export class CameraLink {
 
   /** Verbindung weg: anzeigen und in 5 s neu verbinden. */
   lost() {
-    if (this.state === 'getrennt') return;
+    if (this.state === 'getrennt') { this.scheduleRetry(); return; }
     this.state = 'getrennt';
     this.emit();
     this.scheduleRetry();
@@ -225,6 +235,7 @@ export class CameraLink {
 
   disconnect() {
     clearTimeout(this.retryTimer);
+    clearTimeout(this.openTimer);
     this.code = null;
     this.conn?.close();
     this.peer?.destroy();
