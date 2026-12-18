@@ -79,3 +79,28 @@ test('Trainingsmodus gilt für alle Kameras gemeinsam', () => {
   // Am Handy umgeschaltet: gilt dann für alle.
   assert.deepEqual(syncTraining(true, false, true), { wanted: false, send: null, all: true });
 });
+
+import { camProblem } from '../pair.js';
+
+test('Kamera-Zustand: was fehlt zum Sammeln?', () => {
+  const o = { now: 100000, staleMs: 30000, trainWanted: true };
+  const ok = { seen: 99000, video: true, mode: 'run', training: true };
+  assert.equal(camProblem(ok, o), null);
+  assert.equal(camProblem(undefined, o), 'nicht verbunden');
+  assert.equal(camProblem({ ...ok, seen: 60000 }, o), 'nicht verbunden'); // 40 s ohne Lebenszeichen
+  assert.equal(camProblem({ ...ok, video: false }, o), 'Kamera aus');
+  assert.equal(camProblem({ ...ok, mode: 'calibrate' }, o), 'nicht kalibriert');
+  assert.equal(camProblem({ ...ok, mode: 'calibrate', auto: true }, o), 'sucht das Board');
+  assert.equal(camProblem({ ...ok, training: false }, o), 'sammelt keine Bilder');
+  assert.equal(camProblem({ ...ok, training: false }, { ...o, trainWanted: false }), null);
+});
+
+import { missingPhones } from '../pair.js';
+
+test('Training mit 2 Handys: fehlendes Handy wird erkannt', () => {
+  assert.equal(missingPhones(2, 1, true), 1);
+  assert.equal(missingPhones(2, 2, true), 0);
+  assert.equal(missingPhones(1, 1, true), 0);
+  assert.equal(missingPhones(2, 1, false), 0); // Training aus: keine Warnung
+  assert.equal(missingPhones(3, 0, true), 3);
+});

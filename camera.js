@@ -100,7 +100,7 @@ function renderLink() {
   else if (s.localLink) { el.textContent = 'verbunden (dieses Gerät)'; el.className = 'chip ok'; }
   else if (st.state === 'verbinde') { el.textContent = 'verbinde …'; el.className = 'chip'; }
   else if (st.error) { el.textContent = 'nicht verbunden'; el.className = 'chip warn'; el.title = st.error; }
-  else { el.textContent = s.code ? `Code ${s.code} (gleiches Gerät)` : 'nicht verbunden'; el.className = 'chip'; }
+  else { el.textContent = s.code ? `nicht verbunden (Code ${s.code})` : 'nicht verbunden'; el.className = 'chip warn'; }
   if (st.error && !s.localLink) showMessage(st.error);
 }
 
@@ -143,6 +143,7 @@ function sendStatus(extra = {}) {
     calibrated: !!s.calib,
     auto: !!s.auto,
     training: s.training,
+    version: versionOf(import.meta.url),
   });
 }
 
@@ -336,7 +337,10 @@ async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || s.source !== 'camera') return;
+  if (document.hidden) return;
+  // Zurück im Vordergrund: Verbindung ist nach dem Sperren oft tot, gleich neu verbinden.
+  if (link.code && link.state === 'getrennt' && !s.localLink) link.connect(link.code);
+  if (s.source !== 'camera') return;
   keepAwake();
   // Zurück in der App (z. B. nach einer Nachricht): Kamera läuft evtl. nicht mehr,
   // und das Handy stand vielleicht kurz woanders.
@@ -357,7 +361,8 @@ function wakeScreen() { lastTouch = Date.now(); darkEl.hidden = true; }
 document.addEventListener('pointerdown', wakeScreen, true);
 darkEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
 setInterval(() => {
-  const ok = s.mode === 'run' && s.source === 'camera' && !s.auto && !s.run?.recalibrating && !s.run?.paused;
+  const linked = s.localLink || s.linkState.state === 'verbunden'; // nicht verbunden: hell bleiben, damit man es am Handy sieht
+  const ok = linked && s.mode === 'run' && s.source === 'camera' && !s.auto && !s.run?.recalibrating && !s.run?.paused;
   if (!ok) { if (dimmed()) darkEl.hidden = true; lastTouch = Math.max(lastTouch, Date.now() - DARK_MS / 2); return; }
   if (!dimmed() && Date.now() - lastTouch > DARK_MS) darkEl.hidden = false;
 }, 2000);

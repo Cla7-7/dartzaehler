@@ -336,6 +336,7 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .cam-dot.on { background: var(--green); }
 .cam-dot.wait { background: #e0a100; }
 .cam-dot.err { background: var(--accent); }
+.cam-warn { color: var(--accent); font-weight: 600; margin-left: 4px; }
 .cam-code { display: flex; align-items: baseline; gap: 14px; }
 .cam-code strong { font-size: 54px; letter-spacing: 8px; }
 .cam-steps { margin: 0; padding-left: 22px; line-height: 1.6; }
