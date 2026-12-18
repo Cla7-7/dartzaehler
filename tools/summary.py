@@ -54,7 +54,7 @@ if lazy:
     print('Vermutlich nicht markiert (Spitze in der Bildmitte):', ', '.join(lazy))
 # Ab Version 27: alle Kamera-Darts im Spiel -> Accuracy und Recall mit 95-%-Konfidenzintervall.
 cam_all = [e for e in json.load(open(os.path.join(args[0], 'labels.json'))).get('cameraDarts', []) if e.get('time', 0) > since]
-# Ab Version 41 stehen dort auch Kamera-Ereignisse (event: pause, kalibriert, weiter, nicht-gefunden; ab Version 44 nur-training = Dart einer weiteren Kamera).
+# Ab Version 41 stehen dort auch Kamera-Ereignisse (event: pause, kalibriert, weiter, nicht-gefunden; ab Version 45 nur-training = Dart einer weiteren Kamera).
 events = [e for e in cam_all if e.get('event')]
 cam = [e for e in cam_all if not e.get('event')]
 if events:

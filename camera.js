@@ -226,7 +226,7 @@ async function startCamera() {
   try {
     const stream = await navigator.mediaDevices.getUserMedia({
       audio: false,
-      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 30 } },
+      video: { facingMode: { ideal: 'environment' }, width: { ideal: 3840 }, height: { ideal: 2160 }, frameRate: { ideal: 15, max: 30 } }, // 15 statt 30 Bilder/s: Erkennung liest nur 10, spart Arbeit und Wärme
     });
     video.srcObject = stream;
     s.track = stream.getVideoTracks()[0];
@@ -342,6 +342,24 @@ document.addEventListener('visibilitychange', () => {
   if (s.track?.readyState === 'ended') { stopRun(); startCamera(); return; }
   scheduleDrift(1500);
 });
+
+// ---------- Bildschirm dunkel (Wärme, Akku) ----------
+// Das Handy lehnt beim Zählen und wird nicht angeschaut. Nach DARK_MS ohne
+// Berühren wird der Bildschirm schwarz (OLED: schwarze Pixel brauchen keinen
+// Strom) und das Vorschau-Gitter nicht mehr gezeichnet. Kamera, Erkennung und
+// Verbindung laufen unverändert weiter. Antippen zeigt alles wieder.
+const DARK_MS = 60000;
+let lastTouch = Date.now();
+const darkEl = $('dark');
+const dimmed = () => !darkEl.hidden;
+function wakeScreen() { lastTouch = Date.now(); darkEl.hidden = true; }
+document.addEventListener('pointerdown', wakeScreen, true);
+darkEl.addEventListener('pointerdown', (e) => { e.preventDefault(); e.stopPropagation(); });
+setInterval(() => {
+  const ok = s.mode === 'run' && s.source === 'camera' && !s.auto && !s.run?.recalibrating && !s.run?.paused;
+  if (!ok) { if (dimmed()) darkEl.hidden = true; lastTouch = Math.max(lastTouch, Date.now() - DARK_MS / 2); return; }
+  if (!dimmed() && Date.now() - lastTouch > DARK_MS) darkEl.hidden = false;
+}, 2000);
 
 // ---------- Wächter: Kamerabild steht still ----------
 // Safari hält das Kamerabild manchmal an (Hintergrund, Speicher, Hitze). Dann
@@ -1009,6 +1027,7 @@ function renderHits() {
 }
 
 function drawRun() {
+  if (dimmed()) return; // Bildschirm dunkel: nichts zeichnen
   const r = s.run;
   const ctx = sizeOverlay();
   const f = fit(r.pw, r.ph);
