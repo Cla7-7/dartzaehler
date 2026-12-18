@@ -13,7 +13,7 @@ import * as store from './storage.js';
 import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
 import { Reviewer, locateDart as locateVisit } from './review.js';
-import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS, trainingState, trainingToggleTarget, syncTraining } from './pair.js';
+import { PairBuffer, agreement, sampleToBoard, boardToSample, PAIR_WINDOW_MS, trainingState, trainingToggleTarget, syncTraining, camProblem } from './pair.js';
 import { Calibrator } from './calib.js';
 import { AskQueue, AskDialog } from './ask.js';
 import * as training from './training.js';
@@ -602,7 +602,7 @@ function onCameraMessage(msg, reply) {
     const before = cam.mode ? { mode: cam.mode, video: cam.video } : null;
     const auto = !!msg.auto;
     const wasAuto = !!cam.auto;
-    Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training, auto });
+    Object.assign(cam, { mode: msg.mode, video: !!msg.video, calibrated: !!msg.calibrated, training: !!msg.training, auto, version: msg.version || cam.version || null });
     // Trainingsmodus gilt für alle Kameras gemeinsam: abweichende Kamera angleichen.
     const sync = syncTraining(ui.trainWanted, !!msg.training, !!msg.trainingByUser);
     if (sync.wanted !== ui.trainWanted) setTrainWanted(sync.wanted, sync.all);
@@ -616,18 +616,18 @@ function onCameraMessage(msg, reply) {
     }
     // Am iPhone selbst fertig kalibriert: Fenster am iPad schließen.
     if (before?.mode === 'calibrate' && msg.mode === 'run' && calibrator.isOpen && calibrator.cam === msg.cam) calibrator.close();
-    if (ui.dialog === 'camera') render();
+    if (checkCams() || ui.dialog === 'camera') render();
     return;
   }
   if (msg.type === 'moved') {
     const why = typeof msg.text === 'string' ? msg.text.slice(0, 60) : 'Kamera wurde bewegt';
-    logCameraEvent('pause', why);
+    logCameraEvent('pause', why, camId);
     showToast(`${ui.cams.size > 1 ? `${camName(camId)}: ` : ''}${why}. Zählen pausiert, sie kalibriert sich neu …`);
     return;
   }
   if (msg.type === 'autocalib') {
     const name = ui.cams.size > 1 ? `${camName(camId)}: ` : '';
-    logCameraEvent(!msg.ok ? 'nicht-gefunden' : msg.same ? 'weiter' : 'kalibriert', typeof msg.text === 'string' ? msg.text.slice(0, 60) : '');
+    logCameraEvent(!msg.ok ? 'nicht-gefunden' : msg.same ? 'weiter' : 'kalibriert', typeof msg.text === 'string' ? msg.text.slice(0, 60) : '', camId);
     showToast(msg.ok ? `${name}${msg.same ? 'Lage unverändert, es wird wieder gezählt.' : msg.again ? 'Neu kalibriert, es wird wieder gezählt.' : 'Board automatisch kalibriert.'}` : `${name}Automatisch nicht erkannt (${msg.text}). Bitte die 4 Punkte antippen.`);
     // Ergebnis zum Nachsehen zeigen: Standbild mit dem gelben Gitter.
     if (msg.ok && !msg.again && !reviewer.isOpen && (!calibrator.isOpen || calibrator.cam === msg.cam)) {
@@ -653,7 +653,7 @@ function onCameraMessage(msg, reply) {
   // Mehrere Kameras: nur eine zählt, die anderen liefern nur Trainingsbilder.
   if (ui.scoringCam !== camId) {
     answer('nur Training');
-    logCameraEvent('nur-training', camName(camId)); // im Export sichtbar: weitere Kamera war verbunden und hat Darts gesehen
+    logCameraEvent('nur-training', camName(camId), camId); // im Export sichtbar: weitere Kamera war verbunden und hat Darts gesehen
     return;
   }
   if (ui.screen !== 'game' || !game) { answer('kein Spiel offen'); return; }
@@ -694,9 +694,41 @@ function applyCameraDart(item, chosen) {
  * im Export bei den Kamera-Darts, `tools/summary.py` zählt es. So lässt sich
  * nachprüfen, wie oft und warum die Kamera im Spiel pausiert.
  */
-function logCameraEvent(event, text) {
+function logCameraEvent(event, text, camId) {
   if (ui.screen !== 'game' || !game || play(game).finished) return;
-  training.logCameraDart({ time: Date.now(), event, text });
+  const cam = camId ? ui.cams.get(camId) : null;
+  training.logCameraDart({ time: Date.now(), event, text, ...(cam ? { cam: cam.name, camId } : {}) });
+}
+
+/**
+ * Zustand jeder Kamera prüfen (verbunden, kalibriert, sammelt Bilder).
+ * Jede Änderung kommt als Ereignis `kamera` in den Export, im Spiel gibt es
+ * bei einem neuen Problem einen Hinweis. Gibt zurück, ob sich etwas änderte.
+ */
+function checkCams() {
+  if (!cameraLink) return false;
+  const now = Date.now();
+  let changed = false;
+  for (const [id, c] of ui.cams) {
+    if (c.mode == null) continue; // noch keine Statusmeldung
+    const p = camProblem(c, { now, staleMs: CAM_STALE_MS, trainWanted: !!ui.trainWanted });
+    if (p === c.problem) continue;
+    const first = c.problem === undefined;
+    c.problem = p;
+    changed = true;
+    logCameraEvent('kamera', `${p || 'ok'}${c.version ? `, Version ${c.version}` : ''}`, id);
+    // Hinweis nur bei mehreren Kameras (eine einzelne sieht man ohnehin am Zählen).
+    if (p && !first && ui.cams.size > 1 && ui.screen === 'game') showToast(`${c.name}: ${p}`, 'bust');
+  }
+  return changed;
+}
+setInterval(() => { if (checkCams()) render(); }, 5000);
+
+/** Kurzer Warnhinweis an der Kamera-Taste, z. B. „B: nicht verbunden“. */
+function camWarning() {
+  if (!cameraLink || ui.cams.size < 2) return '';
+  const bad = [...ui.cams.values()].find((c) => c.problem);
+  return bad ? `${bad.name.replace('Kamera ', '')}: ${bad.problem}` : '';
 }
 
 function finishAndCommit() {
@@ -1049,8 +1081,9 @@ function renderHistory(state) {
 function cameraBadge() {
   const c = ui.camera;
   if (c.state === 'aus') return '';
-  const cls = c.cameras > 0 ? 'on' : c.error ? 'err' : 'wait';
-  return `<span class="cam-dot ${cls}"></span>`;
+  const warn = camWarning();
+  const cls = warn ? 'err' : c.cameras > 0 ? 'on' : c.error ? 'err' : 'wait';
+  return `<span class="cam-dot ${cls}"></span>${warn ? ` <span class="cam-warn">${esc(warn)}</span>` : ''}`;
 }
 
 function renderCamera() {
@@ -1081,11 +1114,12 @@ function renderCamera() {
       </ol>
       ${cams.map(([id, x]) => `<div class="row cam-row">
         <strong>${cams.length > 1 ? esc(x.name) : 'Kamera'}</strong>
-        <span class="muted">${x.auto ? 'sucht das Board …' : x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}${cams.length > 1 ? (x.training ? ' · sammelt Bilder' : ' · <span class="error">sammelt keine Bilder</span>') : ''}</span>
+        <span class="muted">${x.version ? `Version ${esc(x.version)} · ` : ''}${x.auto ? 'sucht das Board …' : x.calibrated ? 'kalibriert' : 'nicht kalibriert'}${cams.length > 1 ? (ui.scoringCam === id ? ' · zählt im Spiel' : ' · nur Training') : ''}${cams.length > 1 ? (x.training ? ' · sammelt Bilder' : ' · <span class="error">sammelt keine Bilder</span>') : ''}</span>
         <span class="spacer"></span>
         <button class="btn small ${x.calibrated ? '' : 'primary'}" data-action="cam-auto" data-cam="${esc(id)}" ${x.auto ? 'disabled' : ''}>Automatisch kalibrieren</button>
         <button class="btn small" data-action="cam-calib" data-cam="${esc(id)}">Von Hand</button>
       </div>`).join('')}
+      ${on && ui.cams.size > 1 ? [...ui.cams.values()].filter((x) => x.problem === 'nicht verbunden').map((x) => `<div class="row cam-row"><strong>${esc(x.name)}</strong><span class="error">nicht mehr verbunden: am Handy die Kamera-Seite öffnen und prüfen, ob oben „verbunden“ steht</span></div>`).join('') : ''}
       <div class="train-box">
         <strong>Trainingsmodus${camOk ? `: ${allTraining ? `<span class="ok">an${cams.length > 1 ? ' (alle Kameras)' : ''}</span>` : 'aus'}` : ''}</strong>
         <span class="muted">Nach jeder Aufnahme markierst du hier die Spitzen. Gespeichert: ${ui.trainCount ?? '…'} Beispiele${ui.autoPairs ? `, davon ${ui.autoPairs} Würfe ohne Markieren (beide Kameras einig)` : ''}. Zum Sammeln können auch zwei Handys gleichzeitig filmen (gleicher Code), gezählt wird nur mit einem. Sind sich beide einig, speichert die App den Wurf selbst; sonst markierst du einmal für beide.</span>

@@ -107,3 +107,19 @@ export function syncTraining(wanted, reported, byUser = false) {
   if (wanted == null) return reported ? { wanted: true, send: null, all: true } : { wanted: null, send: null, all: false };
   return { wanted, send: reported !== wanted ? wanted : null, all: false };
 }
+
+/**
+ * Was fehlt einer Kamera, damit sie Bilder liefert? null = alles gut.
+ * Anlass (18.12., Version 45): Wieder kam nur von einer Kamera etwas, und der
+ * Export verriet nicht, ob die zweite überhaupt verbunden war. Das iPad prüft
+ * das jetzt laufend, zeigt es im Spiel an und schreibt jede Änderung in den
+ * Export (Ereignis `kamera`).
+ */
+export function camProblem(cam, { now, staleMs, trainWanted }) {
+  if (!cam) return 'nicht verbunden';
+  if (now - (cam.seen || 0) > staleMs) return 'nicht verbunden';
+  if (!cam.video) return 'Kamera aus';
+  if (cam.mode !== 'run') return cam.auto ? 'sucht das Board' : 'nicht kalibriert';
+  if (trainWanted && !cam.training) return 'sammelt keine Bilder';
+  return null;
+}

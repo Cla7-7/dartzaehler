@@ -191,7 +191,17 @@ export class CameraLink {
     this.conn = conn;
     conn.on('open', () => { this.state = 'verbunden'; this.error = null; this.emit(); });
     conn.on('data', (msg) => this.onMessage?.(msg));
-    conn.on('close', () => { if (this.conn === conn) { this.state = 'getrennt'; this.emit(); this.scheduleRetry(); } });
+    const lost = () => { if (this.conn === conn) this.lost(); };
+    conn.on('close', lost);
+    conn.on('error', lost);
+  }
+
+  /** Verbindung weg: anzeigen und in 5 s neu verbinden. */
+  lost() {
+    if (this.state === 'getrennt') return;
+    this.state = 'getrennt';
+    this.emit();
+    this.scheduleRetry();
   }
 
   scheduleRetry() {
@@ -204,6 +214,10 @@ export class CameraLink {
   send(msg) {
     const full = { ...msg, code: this.code };
     let sent = false;
+    // iOS beendet die Verbindung beim Sperren oft ohne „close“: dann neu verbinden,
+    // statt still ins Leere (BroadcastChannel) zu schicken. Anlass: 18.12., die
+    // zweite Kamera lieferte zwei Spiele lang nichts.
+    if (this.conn && !this.conn.open && this.state === 'verbunden') this.lost();
     if (this.conn?.open) { this.conn.send(full); sent = true; }
     else if (this.bc && this.code) { this.bc.postMessage(full); sent = true; }
     return sent;

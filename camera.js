@@ -143,6 +143,7 @@ function sendStatus(extra = {}) {
     calibrated: !!s.calib,
     auto: !!s.auto,
     training: s.training,
+    version: versionOf(import.meta.url),
   });
 }
 
@@ -336,7 +337,10 @@ async function keepAwake() {
   try { await navigator.wakeLock?.request('screen'); } catch { /* egal */ }
 }
 document.addEventListener('visibilitychange', () => {
-  if (document.hidden || s.source !== 'camera') return;
+  if (document.hidden) return;
+  // Zurück im Vordergrund: Verbindung ist nach dem Sperren oft tot, gleich neu verbinden.
+  if (link.code && link.state === 'getrennt' && !s.localLink) link.connect(link.code);
+  if (s.source !== 'camera') return;
   keepAwake();
   // Zurück in der App (z. B. nach einer Nachricht): Kamera läuft evtl. nicht mehr,
   // und das Handy stand vielleicht kurz woanders.
