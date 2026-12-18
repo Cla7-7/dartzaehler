@@ -94,3 +94,13 @@ test('Kamera-Zustand: was fehlt zum Sammeln?', () => {
   assert.equal(camProblem({ ...ok, training: false }, o), 'sammelt keine Bilder');
   assert.equal(camProblem({ ...ok, training: false }, { ...o, trainWanted: false }), null);
 });
+
+import { missingPhones } from '../pair.js';
+
+test('Training mit 2 Handys: fehlendes Handy wird erkannt', () => {
+  assert.equal(missingPhones(2, 1, true), 1);
+  assert.equal(missingPhones(2, 2, true), 0);
+  assert.equal(missingPhones(1, 1, true), 0);
+  assert.equal(missingPhones(2, 1, false), 0); // Training aus: keine Warnung
+  assert.equal(missingPhones(3, 0, true), 3);
+});

@@ -123,3 +123,13 @@ export function camProblem(cam, { now, staleMs, trainWanted }) {
   if (trainWanted && !cam.training) return 'sammelt keine Bilder';
   return null;
 }
+
+/**
+ * Wie viele der fürs Training eingestellten Handys fehlen? (Fabian, 18.12.:
+ * am iPad einstellen, mit wie vielen Handys trainiert wird.) Ohne Einstellung
+ * oder ohne Trainingsmodus: 0.
+ */
+export function missingPhones(expected, connected, trainWanted) {
+  if (!trainWanted || !expected) return 0;
+  return Math.max(0, expected - connected);
+}
