@@ -159,3 +159,18 @@ body {
   to { transform: translateX(-50%) scale(1); opacity: 1; }
 }
 
+
+/* Bildschirm dunkel beim Zählen (Wärme, Akku), siehe camera.js DARK_MS */
+.dark {
+  position: fixed;
+  inset: 0;
+  z-index: 1000;
+  background: #000;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  color: #3a3a3a;
+  font: 15px/1.5 -apple-system, sans-serif;
+}
+.dark[hidden] { display: none; }
