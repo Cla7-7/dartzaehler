@@ -78,3 +78,28 @@ export class PairBuffer {
     return out;
   }
 }
+
+/**
+ * Trainingsmodus über mehrere Kameras: `cams` = [[id, { training }], …].
+ * 'an' = alle sammeln, 'teils' = nur einige, 'aus' = keine.
+ * Anlass (18.12.): Kamera B kam später dazu und hatte das Training aus, das iPad
+ * zeigte trotzdem „an“, weil eine Kamera genügte. B lieferte kein einziges Bild.
+ */
+export function trainingState(cams) {
+  const on = cams.filter(([, x]) => x.training).length;
+  return !on ? 'aus' : on === cams.length ? 'an' : 'teils';
+}
+
+/** Ziel der Taste: sammelt nicht jede Kamera, alle einschalten, sonst alle aus. */
+export function trainingToggleTarget(cams) {
+  return trainingState(cams) !== 'an';
+}
+
+/**
+ * Neu verbundene Kamera ohne Training, während eine andere sammelt:
+ * dann soll sie mitsammeln (true). Nur beim ersten Lebenszeichen, damit
+ * gemeinsames Ausschalten nicht wieder rückgängig gemacht wird.
+ */
+export function joinTraining(cams, camId, training, isNew) {
+  return !!isNew && !training && cams.some(([id, x]) => id !== camId && x.training);
+}

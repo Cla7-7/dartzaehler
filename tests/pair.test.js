@@ -54,3 +54,23 @@ test('Paare: andere Kamera im Zeitfenster, Rest nach Ablauf einzeln', () => {
   assert.deepEqual(buf.flush(2000), []);
   assert.equal(buf.flush(2600).length, 1);
 });
+
+import { trainingState, trainingToggleTarget, joinTraining } from '../pair.js';
+
+test('Trainingsmodus: zweite Kamera ohne Training gilt nicht als „an“', () => {
+  const a = ['a', { training: true }], b = ['b', { training: false }];
+  assert.equal(trainingState([a]), 'an');
+  assert.equal(trainingState([a, b]), 'teils');
+  assert.equal(trainingState([b]), 'aus');
+  // Taste schaltet dann alle ein statt alle aus.
+  assert.equal(trainingToggleTarget([a, b]), true);
+  assert.equal(trainingToggleTarget([a, ['c', { training: true }]]), false);
+});
+
+test('Trainingsmodus: neu verbundene Kamera sammelt mit, gemeinsames Ausschalten bleibt aus', () => {
+  const cams = [['a', { training: true }], ['b', { training: false }]];
+  assert.equal(joinTraining(cams, 'b', false, true), true);
+  assert.equal(joinTraining(cams, 'b', false, false), false); // schon bekannt: z. B. gerade ausgeschaltet
+  assert.equal(joinTraining(cams, 'b', true, true), false);
+  assert.equal(joinTraining([['b', { training: false }]], 'b', false, true), false); // allein: nichts erzwingen
+});
