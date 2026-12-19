@@ -92,6 +92,9 @@ if cam:
     if deferred:
         moved = sum(1 for s in darts if s.get('relabel'))
         print(f'Spiel: davon erst beim Markieren gefragt {deferred}; beim Markieren Zahl geändert {moved}')
+    ms = sorted(e['netMs'] for e in cam if e.get('netMs'))
+    if ms:  # ab Version 50: Rechenzeit des Netzes pro Dart (Kamera-Handy)
+        print(f'Spiel: Netz-Rechenzeit pro Dart Median {ms[len(ms) // 2]} ms, 90 % unter {ms[int(len(ms) * 0.9)]} ms, max {ms[-1]} ms')
 print('Kalibrierungen:', len({json.dumps(s.get('calib')) for s in samples}),
       '| Videogröße:', dict(collections.Counter(f'{s["video"]["w"]}x{s["video"]["h"]}' for s in samples if s.get('video'))))
 print(f'Neuester Wurf: --since={samples[-1]["time"]}')

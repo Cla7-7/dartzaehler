@@ -14,7 +14,8 @@ Nur ONNX-Dateien (keine Pickle-Dateien) übernehmen. Ausgeführt werden sie mit 
 
 | Datei | Aufgabe | SHA-256 |
 |---|---|---|
-| `tip640-n2.onnx` | findet Dart-Spitzen, Nachtraining 2 (YOLO11n, 640×640), **in Benutzung** | `9ab41a5941d098cc1a66f77081b086b67bc1ae78a922dc08294ba785cb6c2934` |
+| `tip640-n3s.onnx` | findet Dart-Spitzen, Nachtraining 3 (YOLO11s, 640×640), **in Benutzung** seit Version 50 | `b10aff11082fe85c51da2eb3cc8fb51f23a26a11c460e1cc28760601cf545a72` |
+| `tip640-n2.onnx` | findet Dart-Spitzen, Nachtraining 2 (YOLO11n, 640×640), bis Version 49, Rückfall | `9ab41a5941d098cc1a66f77081b086b67bc1ae78a922dc08294ba785cb6c2934` |
 | `tip640.onnx` | findet Dart-Spitzen, dartscribe-Original (YOLO11n, 640×640), Vergleichsbasis | `87d1d6e491e70c34380584efa0b9a979315e8412a28f0e76cb2c7a0f71872281` |
 
 `tip640.onnx` ist `darts.onnx` aus demselben dartscribe-Stand (SHA-256 `ddc167227e98365192d8…`), nur mit 640×640 statt 1280×1280
@@ -48,3 +49,11 @@ Ab Netz-Sicherheit 0,35 (`NET_SURE`) wählt `n2` an allen 143 zurückgehaltenen 
 `n1` 71 (61 richtig, 86 %): gleiche Trefferquote, ein Fünftel mehr sichere Fälle.
 
 Skripte zum Wiederholen: `tools/nachtraining/` (siehe README dort).
+
+`tip640-n3s.onnx` (Nachtraining 3, 19.12.2026, Google Colab, `tools/nachtraining/nachtraining3.ipynb`): YOLO11s ab den
+COCO-Gewichten von Ultralytics, erst 15 Durchgänge auf offenen Dart-Bildern vortrainiert
+([Bayernator/scorelens-rf10-quellen](https://huggingface.co/datasets/Bayernator/scorelens-rf10-quellen): 8 Roboflow-Sätze,
+je CC BY 4.0, Urheber siehe dort), dann 30 Durchgänge mit allen markierten Darts von Fabian bis 19.12.
+Zurückgehalten: Prüfsatz von n2 (135 auswertbare Darts) und Export 19.12. 11:01 (Version 48, 78 Darts).
+Spitze bis 7 mm, beste Spitze: n2 139/213, n3s 148/213. Netz sicher (≥ 0,35): n2 111 Darts (94 richtig), n3s 158 (132 richtig).
+Rechenzeit (ein CPU-Thread): n2 ca. 62 ms, n3s ca. 166 ms pro Bild. Als Werk mit Ultralytics trainiert: AGPL-3.0.
