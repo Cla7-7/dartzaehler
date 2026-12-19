@@ -430,7 +430,7 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .rv-line.asked { border: 2px solid #e0a000; background: #fffaf0; }
 .rv-line.skip { opacity: 0.6; }
 .rv-cwrap { height: 100%; aspect-ratio: 1; flex: none; }
-.rv-line .review-canvas { width: 100%; height: 100%; }
+.rv-line .review-canvas { display: block; width: 100%; height: 100%; }
 .rv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
 .rv-top { display: flex; align-items: center; gap: 12px; }
 .rv-top .rv-val { flex: none; font-size: 40px; font-weight: 800; line-height: 1; }
@@ -442,5 +442,20 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .rv-info .rv-picker { gap: 6px; }
 .rv-info .rv-nums { grid-template-columns: repeat(10, 1fr); }
 .rv-info .rv-num { padding: 8px 0; font-size: 18px; }
+/* iPad quer: die drei Darts nebeneinander, Bild oben so groß wie die Spalte (Version 52) */
+@media (orientation: landscape) {
+  .review-overlay:has(.rv-lines) { padding: 6px; }
+  .review-dialog:has(.rv-lines) { width: 100%; padding: 10px 12px; gap: 8px; border-radius: 14px; }
+  .review-dialog:has(.rv-lines) h2 { font-size: 20px; margin: 0; }
+  .review-dialog:has(.rv-lines) .rv-hint { font-size: 14px; }
+  .rv-line { padding: 4px; gap: 6px; }
+  .rv-lines { flex-direction: row; overflow-y: hidden; }
+  .rv-line { flex: 1 1 0; min-width: 0; flex-direction: column; overflow-y: auto; }
+  .rv-cwrap { width: min(100%, calc(100vh - 330px)); height: auto; align-self: center; }
+  .rv-info { justify-content: flex-start; }
+  .rv-top .rv-val { font-size: 34px; }
+  .rv-alt { min-width: 64px; font-size: 22px; padding: 8px 10px; }
+  .rv-info .rv-nums { grid-template-columns: repeat(5, 1fr); }
+}
 .wait-banner { background: #fff8e1; }
 .review-dialog .rv-ok { min-width: 200px; font-size: 20px; }
