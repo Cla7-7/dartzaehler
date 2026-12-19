@@ -1,7 +1,7 @@
 """Baut YOLO-Datensatz aus den After-Frames (Board-Ausschnitt) im Laufzeit-Maßstab des Netzes."""
 import json,glob,os,random,sys,numpy as np,onnxruntime as ort
 from PIL import Image
-NET=640; BOX=10/NET; HOLD='dart-training-2026-12-17-22-04'
+NET=640; BOX=10/NET; HOLD={'dart-training-2026-12-17-22-04','dart-training-2026-12-18-16-04'}  # zurückgehalten (Version 42 bzw. 46)
 test=json.load(open(os.path.join(os.path.dirname(os.path.abspath(__file__)), '..', '..', 'docs', 'testsatz.json')))
 testids={i for v in test['exporte'].values() for i in v}
 sess=None  # altes Netz, für sichere Zusatz-Labels (lazy)
@@ -45,7 +45,7 @@ if __name__=='__main__':
     for sp in ('train','val'): os.makedirs(f'{root}/images/{sp}',exist_ok=True); os.makedirs(f'{root}/labels/{sp}',exist_ok=True)
     nt=nv=npseudo=0
     for o in items():
-        hold= o['exp']==HOLD or o['id'] in testids
+        hold= o['exp'] in HOLD or o['id'] in testids
         meta.append({k:o[k] for k in ('id','exp','after','crop','scale','tv','W','others','label')}|{'hold':hold})
         if hold: nv+=1; sp='val'; reps=[(1.0,0,0)]
         else: nt+=1; sp='train'; reps=[(random.uniform(0.75,1.3),random.uniform(-0.25,0.25),random.uniform(-0.25,0.25)) for _ in range(V)]
