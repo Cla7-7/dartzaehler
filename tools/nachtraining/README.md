@@ -13,3 +13,6 @@ Pfade stehen oben in den Skripten (`/tmp/ex` = entpackte Exporte als `dart-train
 4. Export: `YOLO('runs/NAME/weights/last.pt').export(format='onnx', imgsz=640)`.
 5. `evalh.py netz.onnx ...`: Spitze bis 15 Videopixel (ca. 7 mm) an den zurückgehaltenen Darts;
    `th.py` zeigt, wie oft die beste Spitze ab welcher Netz-Sicherheit stimmt (für `NET_SURE` in camera.js).
+
+Nachtraining 3 (Google Colab, GPU): `nachtraining3.ipynb` mit `n3.py`, Anleitung in `COLAB.md`.
+Vortraining auf offenen Daten (scorelens-rf10), dann Feintuning; YOLO11n und YOLO11s; misst Spitze und Rechenzeit neben `tip640-n2`.
