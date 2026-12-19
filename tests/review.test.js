@@ -62,3 +62,20 @@ test('Zahl ändern: Feld unter der Markierung und Zahlenauswahl', async () => {
   assert.ok(html.includes('data-rv-set="12,3"'));
   assert.ok(html.includes('data-rv-set="25,2"') && html.includes('data-rv-set="0,1"'));
 });
+
+test('startView: Ausschnitt startet vergrößert an der vermuteten Spitze, ohne schwarzen Rand', async () => {
+  const { startView, START_ZOOM } = await import('../review.js');
+  const view = { size: 400, box: { x: 1000, y: 500, side: 800 }, sample: {} };
+  // Spitze in der Bildmitte -> zentriert
+  const m = startView(view, { x: 1400, y: 900 });
+  assert.equal(m.z, START_ZOOM);
+  assert.equal(200 * m.z + m.ox, 200);
+  assert.equal(200 * m.z + m.oy, 200);
+  // Spitze am Rand -> Ansicht bleibt im Bild
+  const e = startView(view, { x: 1000, y: 500 });
+  assert.deepEqual([e.ox, e.oy], [0, 0]);
+  const f = startView(view, { x: 1800, y: 1300 });
+  assert.deepEqual([f.ox, f.oy], [400 - 400 * START_ZOOM, 400 - 400 * START_ZOOM]);
+  // Ohne Vorschlag ungezoomt
+  assert.deepEqual(startView(view, null), { z: 1, ox: 0, oy: 0 });
+});

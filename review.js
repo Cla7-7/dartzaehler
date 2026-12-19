@@ -9,7 +9,10 @@
 
 import { calibrate, applyH, scoreAt } from './vision.js';
 import { dartLabel } from './logic.js';
-import { boardTurns, unturnPoint, applyTurn, uprightText } from './turn.js';
+import { boardTurns, turnPoint, unturnPoint, applyTurn, uprightText } from './turn.js';
+
+/** Vergrößerung, mit der ein Dart-Ausschnitt beim Markieren startet (zentriert auf den Vorschlag). */
+export const START_ZOOM = 2;
 
 /** Unverortete Darts (z. B. Nachfrage noch offen) warten so lange auf ihre Aufnahme. */
 export const LOCATE_WAIT_MS = 15000;
@@ -98,6 +101,7 @@ export class Reviewer {
     const own = ownViews(item);
     const guess = toVideo(own.main, item.guess);
     const row = { item, loc, own, state: 'open', skip: false, tip: guess, guess, mode: own.crop ? 'crop' : 'board', view: { z: 1, ox: 0, oy: 0 } };
+    if (own.crop) row.view = startView(own.crop, guess);
     g.rows.push(row);
     g.rows.sort((a, b) => (a.loc?.nr ?? 9) - (b.loc?.nr ?? 9));
     // Bild der Aufnahme: das neueste Board-Bild, darauf stecken alle Darts.
@@ -180,7 +184,7 @@ export class Reviewer {
       if (!r) return;
       if (a === 'pick') { this.picking = this.picking === i ? -1 : i; this.pickMult = 1; this.refresh(); return; }
       if (a === 'nodart') { r.skip = !r.skip; if (r.skip && this.picking === i) this.picking = -1; this.refresh(); return; }
-      if (a === 'board') { r.mode = r.mode === 'board' ? 'crop' : 'board'; r.view = { z: 1, ox: 0, oy: 0 }; this.refresh(); return; }
+      if (a === 'board') { r.mode = r.mode === 'board' ? 'crop' : 'board'; r.view = r.mode === 'crop' ? startView(this.viewOf(r), r.tip) : { z: 1, ox: 0, oy: 0 }; this.refresh(); return; }
       if (a === 'unzoom') { r.view = { z: 1, ox: 0, oy: 0 }; this.refresh(); }
     });
   }
@@ -535,6 +539,18 @@ export function toImage(view, p) {
  * Zoom mit zwei Fingern: Der Bildpunkt unter der Fingermitte beim Aufsetzen
  * bleibt unter der aktuellen Fingermitte. Zoom 1–8, Bild füllt immer das Feld.
  */
+/**
+ * Anfangsansicht: z-fach vergrößert, zentriert auf tipVideo (Kamerapixel), am Rand
+ * so verschoben, dass kein schwarzer Rand entsteht. view: { size, box, sample }.
+ */
+export function startView(view, tipVideo, z = START_ZOOM) {
+  if (!view || !tipVideo || !Number.isFinite(tipVideo.x) || !Number.isFinite(tipVideo.y)) return { z: 1, ox: 0, oy: 0 };
+  const size = view.size;
+  const p = turnPoint(fromVideo(view, tipVideo), size, size, viewTurn(view));
+  const clamp = (o) => Math.min(0, Math.max(size - size * z, o));
+  return { z, ox: clamp(size / 2 - p.x * z), oy: clamp(size / 2 - p.y * z) };
+}
+
 export function pinchView(start, mid0, mid, factor, size) {
   const z = Math.min(8, Math.max(1, start.z * factor));
   const ix = (mid0.x - start.ox) / start.z, iy = (mid0.y - start.oy) / start.z;
