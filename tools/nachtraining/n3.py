@@ -231,30 +231,59 @@ def mix_dir(rf_ds, mix, n, seed=3):
 
 
 # ---------------------------------------------------------------- Training
+def ckpt_epoch(pt):
+    """Letzter fertiger Durchgang eines Zwischenstands, -1 = nicht fortsetzbar (fertig, kaputt oder ohne Optimierer)."""
+    import torch
+    try: ck = torch.load(pt, map_location='cpu', weights_only=False)  # eigene Datei aus diesem Training
+    except Exception: return -1
+    return ck.get('epoch', -1) if ck.get('optimizer') is not None else -1
+
+
+def epochs_done(run):
+    """Anzahl fertiger Durchgänge laut results.csv (wird beim Fortsetzen ergänzt)."""
+    p = os.path.join(run, 'results.csv')
+    if not os.path.exists(p): return 0
+    return max(0, sum(1 for line in open(p) if line.strip()) - 1)
+
+
 def train(init, data, epochs, project, name, **kw):
-    """Training mit Fortsetzen: liegt schon ein last.pt im Drive, geht es dort weiter."""
+    """Training mit Fortsetzen: liegt ein fortsetzbares last.pt im Drive, geht es dort weiter.
+
+    Fehler vom 19.12.: Ultralytics startet bei einem nicht fortsetzbaren last.pt still ein neues Training
+    auf seinem Beispiel-Datensatz (coco8, 100 Durchgänge), und danach galt der Lauf als fertig.
+    Jetzt: Fortsetzen nur mit geprüftem Zwischenstand und immer mit unseren Daten, sonst sauber neu;
+    „fertig“ erst, wenn results.csv alle Durchgänge hat.
+    """
     from ultralytics import YOLO
     run = os.path.join(project, name); done = os.path.join(run, 'fertig')
     last = os.path.join(run, 'weights', 'last.pt')
-    if os.path.exists(done): log(name, 'schon fertig'); return last
-    if os.path.exists(last):
-        log(name, 'wird fortgesetzt')
-        try: YOLO(last).train(resume=True)
-        except Exception as e:  # z. B. Lauf war schon durch
-            log(name, 'Fortsetzen ging nicht:', e)
+    if os.path.exists(done) and epochs_done(run) >= epochs: log(name, 'schon fertig'); return last
+    if os.path.exists(done): os.remove(done)
+    ep = ckpt_epoch(last) if os.path.exists(last) else -1
+    if ep >= 0:
+        log(name, f'wird fortgesetzt nach Durchgang {ep + 1} von {epochs}')
+        YOLO(last).train(resume=True, data=data)
     else:
+        if os.path.exists(run):
+            old = f'{run}-alt-{time.strftime("%H%M%S")}'
+            log(name, 'Zwischenstand nicht fortsetzbar, beginnt neu (alter Stand:', os.path.basename(old) + ')')
+            os.rename(run, old)
         log(name, f'startet ({epochs} Durchgänge)')
         YOLO(init).train(data=data, epochs=epochs, imgsz=NET, project=project, name=name, exist_ok=True,
                          plots=False, patience=100, **kw)
+    n = epochs_done(run)
+    if n < epochs:
+        raise SystemExit(f'{name}: nur {n} von {epochs} Durchgängen fertig. Bitte nochmal „Alle ausführen“.')
     open(done, 'w').close()
     return last
 
 
 def export(pt, dst):
-    """ONNX wie tip640-n2: Eingang images 1x3x640x640, Ausgabe output0 1x5x8400, ohne NMS."""
+    """ONNX wie tip640-n2: Eingang images 1x3x640x640, Ausgabe output0 1x5x8400, ohne NMS.
+    Neu exportiert, wenn das Training seit dem letzten Export weitergelaufen ist."""
     from ultralytics import YOLO
-    if os.path.exists(dst): return dst
-    p = YOLO(pt).export(format='onnx', imgsz=NET, opset=18, simplify=True, dynamic=False, half=False)
+    if os.path.exists(dst) and os.path.getmtime(dst) >= os.path.getmtime(pt): return dst
+    p = YOLO(pt).export(format='onnx', imgsz=NET, opset=18, simplify=True, dynamic=False)
     shutil.copy(p, dst)
     return dst
 

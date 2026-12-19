@@ -12,7 +12,8 @@ Dauer: ca. 1–1,5 Stunden Rechnen, davon 5 Minuten zum Einrichten. Kosten: kein
    Dann fragt Google nach Zugriff auf dein Drive: dein Konto wählen und erlauben.
 5. **Warten:** Tab offen lassen, ab und zu reinschauen. Trennt Colab die Verbindung, einfach wieder
    „Laufzeit“ → „Alle ausführen“: es geht beim letzten Zwischenstand weiter (liegt im Drive unter
-   „Dart Training/nachtraining3“).
+   „Dart Training/nachtraining3“). Ist ein Zwischenstand unbrauchbar, beginnt nur dieses eine Training neu
+   (der alte Stand bleibt als Ordner `…-alt-UHRZEIT` liegen), fertige Trainings werden übersprungen.
 6. **Ergebnis hochladen:** Wenn unten „Fertig“ steht, im Drive den Ordner „Dart Training/nachtraining3/ergebnis“ öffnen
    und diese drei Dateien im Chat hochladen: `kennzahlen.txt`, `tip640-n3n.onnx`, `tip640-n3s.onnx`.
 
