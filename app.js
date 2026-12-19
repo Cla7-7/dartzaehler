@@ -779,7 +779,7 @@ function applyCameraDart(item, chosen) {
   try { enterDart(seg, mult); } finally { dartSource = 'tipp'; }
   if (game.darts.length > before) {
     cameraDarts.set(msg.id, game.darts.length - 1);
-    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen || !!item.deferred, ...(item.deferred ? { deferred: true } : {}) });
+    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen || !!item.deferred, ...(item.deferred ? { deferred: true } : {}), ...(msg.netMs ? { netMs: msg.netMs } : {}) });
   }
   answer(chosen ? 'nachgefragt' : item.deferred ? 'beim Markieren' : '');
 }

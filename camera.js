@@ -13,7 +13,7 @@ import {
 import { dartLabel } from './logic.js';
 import { showVersion, versionOf } from './version.js';
 // Name des Spitzen-Netzes für Trainingsexporte (neues Netz: hier umbenennen).
-const TIP_MODEL = 'tip640-n2';
+const TIP_MODEL = 'tip640-n3s';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
@@ -960,6 +960,7 @@ async function handleEventNow(ev) {
   let method = 'bild';
   let netScore = 0;
   const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920; // Videopixel je 1080p-Pixel
+  const netT0 = performance.now(); // Rechenzeit des Netzes für diesen Dart (steht im Export)
   if (s.net === 'bereit') {
     // Spitze vom Netz nahe der Stelle, die der Bildvergleich gefunden hat.
     // Mehrere Bilder nach dem Einschlag, Mittelwert: glättet Bildrauschen.
@@ -1024,7 +1025,8 @@ async function handleEventNow(ev) {
   if (s.hits.length > 6) s.hits.shift();
   (r.visitHits ||= []).push({ id: hit.id, x: +ev.tip.x.toFixed(1), y: +ev.tip.y.toFixed(1) });
   guard.add(vTip, vCv);
-  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}) });
+  const netMs = method === 'ki' ? Math.round(performance.now() - netT0) : 0;
+  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}), ...(netMs ? { netMs } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
   if (s.training) captureSample(ev, hit);
