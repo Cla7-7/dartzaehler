@@ -1031,7 +1031,10 @@ async function handleEventNow(ev) {
   (r.visitHits ||= []).push({ id: hit.id, x: +ev.tip.x.toFixed(1), y: +ev.tip.y.toFixed(1) });
   guard.add(vTip, vCv);
   const netMs = method === 'ki' ? Math.round(performance.now() - netT0) : 0;
-  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}), ...(netMs ? { netMs } : {}) });
+  // Für die Auswertung (Version 51): Netz-Sicherheit, Bilder mit Fund und Anteil des
+  // zweitbesten Felds. Daraus lassen sich die Nachfrage-Grenzen fürs große Netz einstellen.
+  const q = { s: +netScore.toFixed(2), n: found.length, a: +(opts[1]?.share || 0).toFixed(2) };
+  send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, q, ...(alt ? { alt, why } : {}), ...(netMs ? { netMs } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
   if (s.training) captureSample(ev, hit);
