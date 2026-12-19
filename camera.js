@@ -951,8 +951,10 @@ async function handleEventNow(ev) {
   }
   if (r.paused) return; // Handy wurde bewegt, Kalibrierung stimmt nicht mehr
   if (ev.type !== 'dart') return;
-  // Aufnahme fertig: bis das Board leer ist, ist jede Änderung ein gezogener oder steckender Dart.
-  if (guard.wait) { skipDart('wartet', ev); return; }
+  // Aufnahme fertig: bis das Board leer ist, ist jede Änderung ein gezogener oder steckender
+  // Dart. Ausnahme (Version 51): Netz findet sicher eine neue Spitze (siehe visit.js).
+  const waiting = guard.wait;
+  if (waiting && s.net !== 'bereit') { skipDart('wartet', ev); return; }
   const compact = !!ev.info?.compact;
   // Kurzer Fleck (verkürzt wirkender Dart oben am Board) zählt nur, wenn das Netz dort eine Spitze findet.
   if (compact && s.net !== 'bereit') return;
@@ -961,6 +963,7 @@ async function handleEventNow(ev) {
   let netScore = 0;
   const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920; // Videopixel je 1080p-Pixel
   const netT0 = performance.now(); // Rechenzeit des Netzes für diesen Dart (steht im Export)
+  const found = []; // Netz-Funde in den Bildern nach dem Einschlag
   if (s.net === 'bereit') {
     // Spitze vom Netz nahe der Stelle, die der Bildvergleich gefunden hat.
     // Mehrere Bilder nach dem Einschlag, Mittelwert: glättet Bildrauschen.
@@ -975,13 +978,12 @@ async function handleEventNow(ev) {
     const known = [...(r.visitHits || []).map(toVideo), ...guard.tips];
     if (r.beforePending) await r.beforePending; // Netz rechnet gerade die alten Darts, kurz warten
     const before = r.beforeTips || [];
-    const found = [];
     for (let i = 0; i < NET_FRAMES && s.run === r; i++) {
       if (i) await new Promise((ok) => setTimeout(ok, 60));
       const t = await findTipNet(video, vt.x, vt.y, radius, compact ? COMPACT_MIN_SCORE : 0.2, known, KNOWN_PX * vscale, cone, before, BEFORE_PX * vscale).catch(() => null);
       if (t) found.push(t);
       // Schnell ansagen: Netz sicher und weit weg vom Draht -> ein Bild reicht.
-      if (i === 0 && t && !compact && t.score >= NET_SURE) {
+      if (i === 0 && t && !compact && !waiting && t.score >= NET_SURE) {
         const p = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
         const o = scoreOptions(r.cal.toBoard, p.x, p.y, TIP_PX_NET * vscale * r.scale);
         if (o.length < 2 || o[1].share < ALT_MIN_SHARE / 2) break;
@@ -998,8 +1000,11 @@ async function handleEventNow(ev) {
   // Stelle eines gezählten, noch steckenden Darts und das Netz fand dort nichts Neues: alter Dart.
   const vid = (p) => (p ? { x: p.x / r.scale + r.crop.x0, y: p.y / r.scale + r.crop.y0 } : null);
   const vTip = vid(ev.tip), vCv = vid(ev.cvTip);
-  const skip = guard.verdict({ tip: vTip, cv: vCv, method }, OLD_SPOT_PX * vscale);
+  const sure = method === 'ki' && netScore >= NET_SURE && found.length >= 2;
+  const skip = guard.verdict({ tip: vTip, cv: vCv, method, sure }, OLD_SPOT_PX * vscale);
   if (skip) { skipDart(skip, ev); return; }
+  // Beim Warten ein sicherer neuer Dart: Board wurde geleert, ohne dass die Kamera es sah.
+  if (waiting && guard.wait) boardEmpty(r, 'wurf', false);
   const b = applyH(r.cal.toBoard, ev.tip.x, ev.tip.y);
   const sc = scoreAt(b.x, b.y);
   // Wie genau ist die Spitze? Netz sicher: wenige Pixel, sonst deutlich mehr.
@@ -1070,9 +1075,9 @@ function checkEmptyNet(r) {
     .finally(() => { r.emptyPending = null; });
 }
 
-function boardEmpty(r, how) {
+function boardEmpty(r, how, ref = true) {
   const was = guard.empty();
-  r.emptyRef = Float32Array.from(r.blurred);
+  if (ref) r.emptyRef = Float32Array.from(r.blurred); // nicht, wenn schon ein neuer Dart steckt
   if (!was) return;
   s.hits = [];
   renderHits();

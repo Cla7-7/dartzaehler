@@ -13,6 +13,11 @@
 export const OLD_SPOT_PX = 25; // so nah an einem gezählten Dart (1080p-Videopixel, ca. 1 cm): alte Stelle
 export const BOARD_HITS_MAX = 6; // höchstens so viele gezählte Darts merken (zwei Aufnahmen)
 export const EMPTY_FACTOR = 1.5; // Restunterschied zum Board vor der Aufnahme, in kleinsten Dart-Flecken
+// Version 51: Erkennt die Kamera das leere Board nicht (Version 50: ca. 4 von 10
+// Aufnahmen), ging sonst der erste Dart der nächsten Aufnahme verloren. Ein Dart
+// zählt deshalb auch beim Warten, wenn das Netz in mehreren Bildern sicher eine
+// neue Spitze findet, die weit weg von allen gezählten Darts liegt.
+export const WAIT_NEW_FAR = 2; // so viele OLD_SPOT_PX (ca. 2 cm) weg von gezählten Darts
 
 export class VisitGuard {
   constructor() {
@@ -48,10 +53,11 @@ export class VisitGuard {
 
   /**
    * Soll ein erkannter Dart gemeldet werden? Liefert null (melden) oder den
-   * Grund fürs Weglassen. method: 'ki' = Netz hat eine neue Spitze gefunden.
+   * Grund fürs Weglassen. method: 'ki' = Netz hat eine neue Spitze gefunden;
+   * sure: Netz in mehreren Bildern sicher (nur dann zählt ein Dart beim Warten).
    */
-  verdict({ tip, cv, method }, px) {
-    if (this.wait) return 'wartet';
+  verdict({ tip, cv, method, sure = false }, px) {
+    if (this.wait) return method === 'ki' && sure && !this.nearOld([tip, cv], WAIT_NEW_FAR * px) ? null : 'wartet';
     if (method !== 'ki' && this.nearOld([cv, tip], px)) return 'alte Stelle';
     return null;
   }

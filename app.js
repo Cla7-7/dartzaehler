@@ -699,7 +699,7 @@ function onCameraMessage(msg, reply) {
     // Zählende Kamera sieht das Board leer: alle Kameras zählen wieder.
     if (ui.scoringCam === camId && ui.camWait) {
       setCamWait(false);
-      logCameraEvent('leer', msg.how === 'ki' ? 'KI' : 'Bild', camId);
+      logCameraEvent('leer', msg.how === 'ki' ? 'KI' : msg.how === 'wurf' ? 'neuer Dart' : 'Bild', camId);
       render();
     }
     return;
