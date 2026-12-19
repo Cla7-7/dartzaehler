@@ -143,6 +143,7 @@ const ui = {
   mod: 1, // 1 = Single, 2 = Double, 3 = Triple (gilt nur für den nächsten Dart)
   editIndex: null, // Index des Darts, der gerade geändert wird
   askManual: false, // Kamera-Dart wird per Zahlentasten nachgetragen
+  camWait: false, // Aufnahme fertig: Kamera wartet, bis die Darts gezogen sind
   dialog: null, // history | abort | null
   setup: {
     mode: settings.mode === 'cutthroat' ? 'cutthroat' : 'x01',
@@ -343,6 +344,11 @@ function enterDart(seg, forcedMult) {
   persistGame();
 
   const info = visitEndInfo(before, after);
+  // Kamera nach der Aufnahme warten lassen, bis die Darts gezogen sind. Trägt
+  // jemand den ersten Dart des nächsten Spielers von Hand ein, zählt sie wieder.
+  if (after.finished) setCamWait(false);
+  else if (info) setCamWait(true, info.bust ? 'Bust' : 'Aufnahme fertig');
+  else if (dartSource !== 'kamera') setCamWait(false);
   const endOpts = { ct: isCT(game), finished: after.finished, winnerName: after.finished ? after.players[after.winner].name : '' };
   const end = visitSpeech(info, endOpts);
   speak({ alts: dartClips(dart), text: dartSpeech(dart) }, dartSource);
@@ -359,6 +365,7 @@ function enterDart(seg, forcedMult) {
 function undo() {
   if (ui.editIndex !== null) { ui.editIndex = null; render(); return; }
   if (!game.darts.length) return;
+  setCamWait(false);
   game.darts.pop();
   ui.mod = 1;
   persistGame();
@@ -389,8 +396,22 @@ function stopCameraLink() {
   store.saveSettings({ ...store.loadSettings(), camera: false });
 }
 
+/**
+ * Aufnahme fertig (3 Darts, Bust): alle Kameras warten, bis das Board leer ist,
+ * damit langsam gezogene oder noch steckende Darts nicht als neue Würfe zählen.
+ * Die Kamera meldet „leer“ selbst (visit.js).
+ */
+function setCamWait(on, why = '') {
+  on = !!on;
+  if (ui.camWait === on) return;
+  ui.camWait = on;
+  cameraLink?.send({ type: 'visit', wait: on });
+  if (on) logCameraEvent('wartet', why);
+}
+
 /** Offene Nachfragen verwerfen (neues oder abgebrochenes Spiel). */
 function dropAsks() {
+  setCamWait(false);
   ui.askManual = false;
   askQueue.clear();
   askDialog.close();
@@ -429,7 +450,10 @@ function locateSample(item) {
     return !item.manual && idx == null && !play(game).finished ? { pending: true } : null;
   }
   const loc = locateVisit(play(game), idx);
-  return loc ? { ...loc, label: dartLabel(game.darts[idx]) } : null;
+  if (!loc) return null;
+  const camId = [...cameraDarts].find(([, i]) => i === idx)?.[0];
+  const ask = camId ? deferredAsks.get(camId) : null;
+  return { ...loc, label: dartLabel(game.darts[idx]), ...(ask ? { alt: ask.alt, why: ask.why } : {}) };
 }
 
 const reviewer = new Reviewer((sample, tip) => {
@@ -637,6 +661,8 @@ function onCameraMessage(msg, reply) {
     const sync = syncTraining(ui.trainWanted, !!msg.training, !!msg.trainingByUser);
     if (sync.wanted !== ui.trainWanted) setTrainWanted(sync.wanted, sync.all);
     if (sync.send != null) reply({ type: 'training', on: sync.send, to: msg.cam || undefined });
+    // Kamera wartet noch aufs Ziehen, das iPad nicht mehr (z. B. von Hand weitergezählt): angleichen.
+    if (msg.wait && !ui.camWait) reply({ type: 'visit', wait: false, to: msg.cam || undefined });
     // iPhone wartet auf die Kalibrierung: gleich hier am iPad anbieten.
     // Solange es sich selbst kalibriert, abwarten.
     const waiting = msg.mode === 'calibrate' && msg.video && !auto;
@@ -669,6 +695,19 @@ function onCameraMessage(msg, reply) {
     }
     return;
   }
+  if (msg.type === 'leer') {
+    // Zählende Kamera sieht das Board leer: alle Kameras zählen wieder.
+    if (ui.scoringCam === camId && ui.camWait) {
+      setCamWait(false);
+      logCameraEvent('leer', msg.how === 'ki' ? 'KI' : 'Bild', camId);
+      render();
+    }
+    return;
+  }
+  if (msg.type === 'skip') {
+    if (ui.scoringCam === camId) logCameraEvent('ignoriert', msg.why === 'wartet' ? 'wartet' : 'alte Stelle', camId);
+    return;
+  }
   if (msg.type === 'frame') {
     calibrator.setFrame(msg);
     return;
@@ -694,7 +733,33 @@ function onCameraMessage(msg, reply) {
     ? msg.alt.map((d) => ({ seg: Number(d.seg), mult: Number(d.mult) }))
     : null;
   const ok = alt && alt.every(isValidDart) && new Set(alt.map(dartLabel)).size === alt.length;
-  askQueue.push({ msg, dart, alt: ok ? alt : null, why: msg.why === 'unsicher' ? 'unsicher' : 'draht', answer, camId });
+  const why = msg.why === 'unsicher' ? 'unsicher' : 'draht';
+  // Trainingsmodus: nicht nach jedem Dart fragen. Der Vorschlag zählt erst einmal,
+  // die Felder stehen nach der Aufnahme in der Markier-Ansicht (eine Zeile je Dart).
+  if (ok && deferAsk(camId, dart, alt)) {
+    deferredAsks.set(msg.id, { alt, why });
+    askQueue.push({ msg, dart, alt: null, why, answer, camId, deferred: true });
+    return;
+  }
+  askQueue.push({ msg, dart, alt: ok ? alt : null, why, answer, camId });
+}
+
+// Kamera-Dart-ID -> { alt, why }: Nachfrage, die erst beim Markieren beantwortet wird
+const deferredAsks = new Map();
+
+/**
+ * Nachfrage aufs Markieren nach der Aufnahme verschieben? Nur im Trainingsmodus
+ * (die Kamera schickt dann zu jedem Dart ein Bild) und nur, wenn keins der
+ * Felder das Spiel beenden oder überwerfen würde: das muss sofort stimmen.
+ */
+function deferAsk(camId, dart, alt) {
+  if (!ui.trainWanted || !ui.cams.get(camId)?.training || !game) return false;
+  const before = play(game);
+  if (before.finished) return false;
+  return [dart, ...alt].every((d) => {
+    const after = play({ ...game, darts: [...game.darts, d] });
+    return !after.finished && !visitEndInfo(before, after)?.bust;
+  });
 }
 
 /** Kamera-Dart eintragen (aus der Nachfrage-Schlange, in Wurf-Reihenfolge). */
@@ -714,9 +779,9 @@ function applyCameraDart(item, chosen) {
   try { enterDart(seg, mult); } finally { dartSource = 'tipp'; }
   if (game.darts.length > before) {
     cameraDarts.set(msg.id, game.darts.length - 1);
-    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen });
+    training.logCameraDart({ time: Date.now(), id: msg.id, label: dartLabel({ seg, mult }), asked: !!chosen || !!item.deferred, ...(item.deferred ? { deferred: true } : {}) });
   }
-  answer(chosen ? 'nachgefragt' : '');
+  answer(chosen ? 'nachgefragt' : item.deferred ? 'beim Markieren' : '');
 }
 
 /**
@@ -979,6 +1044,12 @@ function renderGame() {
   const nums = (ct ? TARGETS.filter((t) => t !== BULL) : Array.from({ length: 20 }, (_, k) => k + 1))
     .map((v) => `<button class="key" data-action="dart" data-seg="${v}">${v}</button>`).join('');
 
+  const waitBanner = ui.camWait && scoringCamera() && !state.finished ? `
+    <div class="edit-banner wait-banner">
+      <span>Kamera wartet, bis die Darts gezogen sind.</span>
+      <span class="spacer"></span>
+      <button class="btn small" data-action="cam-resume">Jetzt weiterzählen</button>
+    </div>` : '';
   const editBanner = ui.askManual ? `
     <div class="edit-banner">
       <span>Kamera-Dart: Tippe das richtige Feld.</span>
@@ -989,7 +1060,7 @@ function renderGame() {
       <span>Dart ändern: ${esc(state.players[editLoc.player].name)}, Aufnahme ${editLoc.visit + 1}, Dart ${editLoc.pos + 1} (bisher ${dartLabel(game.darts[ui.editIndex])}). Tippe den richtigen Wert.</span>
       <span class="spacer"></span>
       <button class="btn small" data-action="cancel-edit">Abbrechen</button>
-    </div>` : '';
+    </div>` : waitBanner;
 
   return `
   <div class="game">
@@ -1462,6 +1533,7 @@ app.addEventListener('click', (e) => {
     case 'edit-dart': ui.editIndex = i; ui.mod = 1; ui.dialog = null; break;
     case 'cancel-edit': ui.editIndex = null; break;
     case 'cancel-ask': ui.askManual = false; askQueue.run(); break;
+    case 'cam-resume': setCamWait(false); logCameraEvent('weiterzählen', 'von Hand'); break;
     case 'open-speech': hideToast(); ui.dialog = 'speech'; break;
     case 'set-speech': setSpeech(el.dataset.v); break;
     case 'set-rate': setSpeechRate(el.dataset.v); break;

@@ -21,6 +21,7 @@ import { zoomFactorFor, boardCrop, placementHints } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
 import { loadTipNet, findTipNet, allTipsNet, setBoardSize } from './tipnet.js';
 import { pickChoices } from './ask.js';
+import { VisitGuard, looksEmpty, OLD_SPOT_PX } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
 const video = $('video');
@@ -32,6 +33,7 @@ const stage = $('stage');
 const STORE_KEY = 'dz-kamera';
 const PROC_SIZE = 560; // längste Seite des ausgewerteten Bildausschnitts in Pixeln
 const FPS = 10;
+const guard = new VisitGuard(); // Darts ziehen: nach der Aufnahme warten, alte Stellen auslassen (visit.js)
 
 const saved = (() => {
   try { return JSON.parse(localStorage.getItem(STORE_KEY)) || {}; } catch { return {}; }
@@ -79,6 +81,7 @@ const link = new CameraLink(
     if (msg.type === 'autocalib') { if (video.videoWidth && !s.auto) { stopRun(); startCalibration(true); } return; }
     if (msg.type === 'training') { setTraining(!!msg.on); return; }
     if (msg.type === 'capture') { captureManual(msg); return; }
+    if (msg.type === 'visit') { setVisitWait(!!msg.wait); return; }
     if (msg.type === 'ack') {
       if (s.linkState.state !== 'verbunden' && !s.localLink) { s.localLink = true; renderLink(); }
       const h = s.hits.find((x) => x.id === msg.id);
@@ -143,6 +146,7 @@ function sendStatus(extra = {}) {
     calibrated: !!s.calib,
     auto: !!s.auto,
     training: s.training,
+    wait: guard.wait,
     version: versionOf(import.meta.url),
   });
 }
@@ -870,8 +874,14 @@ function loop() {
       r.visitStart = Uint8ClampedArray.from(data);
       r.needStart = false;
     }
+    if (ev) guard.noteEvent(ev.type);
+    // Board vor der ersten Aufnahme merken (zum Prüfen, ob es wieder leer ist).
+    if (!ev && !r.emptyRef && !r.detector.changing && !guard.wait && t0 > r.detector.settleUntil) r.emptyRef = Float32Array.from(r.blurred);
     if (ev) { r.beforeDirty = true; console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
-    else if (!r.detector.changing) precomputeBefore(r);
+    else if (!r.detector.changing) {
+      if (guard.check && !r.paused && t0 > r.detector.settleUntil + 300) checkEmpty(r);
+      precomputeBefore(r);
+    }
     drawRun();
   }
   const spent = performance.now() - t0;
@@ -941,6 +951,8 @@ async function handleEventNow(ev) {
   }
   if (r.paused) return; // Handy wurde bewegt, Kalibrierung stimmt nicht mehr
   if (ev.type !== 'dart') return;
+  // Aufnahme fertig: bis das Board leer ist, ist jede Änderung ein gezogener oder steckender Dart.
+  if (guard.wait) { skipDart('wartet', ev); return; }
   const compact = !!ev.info?.compact;
   // Kurzer Fleck (verkürzt wirkender Dart oben am Board) zählt nur, wenn das Netz dort eine Spitze findet.
   if (compact && s.net !== 'bereit') return;
@@ -959,7 +971,7 @@ async function handleEventNow(ev) {
     const radius = compact ? COMPACT_RADIUS * vscale : 80 * vscale;
     const d = compact ? ev.info.dir : null;
     const cone = d ? { x: -d.x, y: -d.y, minCos: COMPACT_CONE, near: 10 * vscale } : null;
-    const known = (r.visitHits || []).map(toVideo);
+    const known = [...(r.visitHits || []).map(toVideo), ...guard.tips];
     if (r.beforePending) await r.beforePending; // Netz rechnet gerade die alten Darts, kurz warten
     const before = r.beforeTips || [];
     const found = [];
@@ -982,6 +994,11 @@ async function handleEventNow(ev) {
       netScore = t.score;
     }
   }
+  // Stelle eines gezählten, noch steckenden Darts und das Netz fand dort nichts Neues: alter Dart.
+  const vid = (p) => (p ? { x: p.x / r.scale + r.crop.x0, y: p.y / r.scale + r.crop.y0 } : null);
+  const vTip = vid(ev.tip), vCv = vid(ev.cvTip);
+  const skip = guard.verdict({ tip: vTip, cv: vCv, method }, OLD_SPOT_PX * vscale);
+  if (skip) { skipDart(skip, ev); return; }
   const b = applyH(r.cal.toBoard, ev.tip.x, ev.tip.y);
   const sc = scoreAt(b.x, b.y);
   // Wie genau ist die Spitze? Netz sicher: wenige Pixel, sonst deutlich mehr.
@@ -1006,10 +1023,59 @@ async function handleEventNow(ev) {
   s.hits.push(hit);
   if (s.hits.length > 6) s.hits.shift();
   (r.visitHits ||= []).push({ id: hit.id, x: +ev.tip.x.toFixed(1), y: +ev.tip.y.toFixed(1) });
+  guard.add(vTip, vCv);
   send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, ...(alt ? { alt, why } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
   if (s.training) captureSample(ev, hit);
+}
+
+/** Erkannten Dart nicht melden (Grund kommt als Ereignis in den Export). */
+function skipDart(why, ev) {
+  console.debug('[Kamera] Dart ignoriert:', why, ev.tip ? JSON.stringify(ev.tip) : '');
+  send({ type: 'skip', why });
+}
+
+// ---------- Darts ziehen ----------
+// Nach der Aufnahme wartet die Kamera, bis das Board wieder so aussieht wie
+// vor der Aufnahme (Bildvergleich) oder das Netz keine Spitze mehr findet.
+
+function setVisitWait(on) {
+  if (guard.wait === on) return;
+  guard.setWait(on);
+  renderHits();
+  sendStatus();
+}
+
+function checkEmpty(r) {
+  guard.check = false;
+  if (!r.emptyRef || r.emptyRef.length !== r.blurred.length) { if (guard.wait) checkEmptyNet(r); return; }
+  const det = r.detector;
+  const minDart = Math.max(det.o.minDartPixels, det.o.minDartShare * det.roiCount);
+  const d = det.diff(r.blurred, r.emptyRef, true).count;
+  if (looksEmpty(d, minDart)) { boardEmpty(r, 'bild'); return; }
+  if (guard.wait) checkEmptyNet(r);
+}
+
+/** Rückfall (z. B. Licht hat sich geändert): Netz sucht Spitzen auf dem ganzen Board. */
+function checkEmptyNet(r) {
+  if (s.net !== 'bereit' || r.emptyPending) return;
+  const c = applyH(r.cal.toImage, 0, 0);
+  const cx = c.x / r.scale + r.crop.x0, cy = c.y / r.scale + r.crop.y0;
+  const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920;
+  r.emptyPending = allTipsNet(video, cx, cy, 600 * vscale, BEFORE_MIN_SCORE)
+    .then((tips) => { if (s.run === r && guard.wait && !tips.length) boardEmpty(r, 'ki'); }, () => {})
+    .finally(() => { r.emptyPending = null; });
+}
+
+function boardEmpty(r, how) {
+  const was = guard.empty();
+  r.emptyRef = Float32Array.from(r.blurred);
+  if (!was) return;
+  s.hits = [];
+  renderHits();
+  send({ type: 'leer', how });
+  sendStatus();
 }
 
 function flashHit(text) {
@@ -1026,6 +1092,7 @@ function flashHit(text) {
 }
 
 function renderHits() {
+  if (guard.wait) { $('hits').innerHTML = '<span class="pending">Aufnahme fertig, warte bis die Darts gezogen sind …</span>'; return; }
   const shown = s.hits.slice(-3);
   $('hits').innerHTML = shown.length
     ? shown.map((h) => `<span class="${h.acked ? 'sent' : 'pending'}" title="${h.acked ? 'im Spiel eingetragen' : 'noch nicht bestätigt'}">${h.label}</span>`).join(' · ')
@@ -1066,7 +1133,7 @@ function drawRun() {
   }
   const st = $('det-status');
   const map = { bereit: ['bereit', 'chip ok'], Bewegung: ['Bewegung …', 'chip'], 'wartet auf Ruhe': ['prüfe …', 'chip'] };
-  const [txt, cls] = r.paused ? ['Kamera bewegt, pausiert …', 'chip warn'] : map[r.detector.status] || [r.detector.status, 'chip'];
+  const [txt, cls] = r.paused ? ['Kamera bewegt, pausiert …', 'chip warn'] : guard.wait ? ['Darts ziehen …', 'chip warn'] : map[r.detector.status] || [r.detector.status, 'chip'];
   const net = { lädt: ' · KI lädt …', bereit: ' · KI', fehler: ' · ohne KI' }[s.net] || '';
   st.textContent = txt + net;
   st.className = cls;

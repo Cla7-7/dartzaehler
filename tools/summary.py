@@ -59,11 +59,13 @@ events = [e for e in cam_all if e.get('event')]
 cam = [e for e in cam_all if not e.get('event')]
 if events:
     print('Kamera-Ereignisse:', ', '.join(f'{k} {v}' for k, v in collections.Counter(
-        f"{e['event']}" + (f" ({e['text']})" if e.get('text') and e['event'] in ('pause', 'nur-training') else '') for e in events).most_common()))
+        f"{e['event']}" + (f" ({e['text']})" if e.get('text') and e['event'] in ('pause', 'nur-training', 'ignoriert') else '') for e in events).most_common()))
 if cam:
     n_cam, n_ue = len(cam), man.get('übersehen', 0)
     n_ko = man.get('korrigiert', 0)
     asked = sum(1 for e in cam if e.get('asked'))
+    # Ab Version 49: im Trainingsmodus wird erst beim Markieren nachgefragt (deferred).
+    deferred = sum(1 for e in cam if e.get('deferred'))
 
     def wilson(k, n, z=1.96):
         if not n:
@@ -87,6 +89,9 @@ if cam:
         print(f'Spiel: {name} {k}/{total} = {100 * k / total:.1f} % (95-%-KI {lo:.1f}–{hi:.1f} %)')
     print(f'Spiel: Nachfrage-Quote {asked}/{n_cam}, davon richtige Taste fehlte {ask_miss}; '
           f'still falsch gezählt {silent}, übersehen {n_ue}')
+    if deferred:
+        moved = sum(1 for s in darts if s.get('relabel'))
+        print(f'Spiel: davon erst beim Markieren gefragt {deferred}; beim Markieren Zahl geändert {moved}')
 print('Kalibrierungen:', len({json.dumps(s.get('calib')) for s in samples}),
       '| Videogröße:', dict(collections.Counter(f'{s["video"]["w"]}x{s["video"]["h"]}' for s in samples if s.get('video'))))
 print(f'Neuester Wurf: --since={samples[-1]["time"]}')
