@@ -80,3 +80,17 @@ test('Gezogener Dart sieht für den Bildvergleich wie ein Dart aus, VisitGuard l
   run(empty);
   assert.equal(looksEmpty(det.diff(blur3(withNoise(empty, rand), W, H), emptyRef, true).count, minDart), true);
 });
+
+test('Version 51: beim Warten zählt nur ein sicherer neuer Dart weit weg von den gezählten', () => {
+  // Export 19.12. 16:09/16:17: leeres Board nicht erkannt, erster Dart der nächsten Aufnahme ging verloren.
+  const g = new VisitGuard();
+  g.add({ x: 200, y: 200 });
+  g.setWait(true);
+  const far = { x: 300, y: 300 };
+  assert.equal(g.verdict({ tip: far, cv: far, method: 'ki', sure: true }, OLD_SPOT_PX), null);
+  assert.equal(g.verdict({ tip: far, cv: far, method: 'ki' }, OLD_SPOT_PX), 'wartet', 'Netz nicht sicher');
+  assert.equal(g.verdict({ tip: far, cv: far, method: 'bild', sure: true }, OLD_SPOT_PX), 'wartet', 'ohne Netz');
+  const close = { x: 230, y: 220 }; // ca. 1,5 OLD_SPOT_PX weg: eher der gezogene Dart
+  assert.equal(g.verdict({ tip: close, cv: close, method: 'ki', sure: true }, OLD_SPOT_PX), 'wartet');
+  assert.equal(g.verdict({ tip: far, cv: { x: 205, y: 205 }, method: 'ki', sure: true }, OLD_SPOT_PX), 'wartet', 'Bildvergleich an alter Stelle');
+});
