@@ -424,3 +424,23 @@ th { font-size: 13px; color: var(--muted); text-transform: uppercase; letter-spa
 .rv-tabs .btn { flex: 1; padding-left: 4px; padding-right: 4px; }
 .rv-nums { display: grid; grid-template-columns: repeat(5, 1fr); gap: 6px; }
 .rv-num { padding: 10px 0; font-size: 20px; font-weight: 700; min-width: 0; }
+/* Markieren dreigeteilt: eine Zeile je Dart (Version 49) */
+.rv-lines { flex: 1; min-height: 0; display: flex; flex-direction: column; gap: 8px; overflow-y: auto; }
+.rv-line { flex: 1 0 180px; min-height: 0; display: flex; gap: 12px; padding: 6px; border: 1px solid #ccd; border-radius: 14px; background: #fff; }
+.rv-line.asked { border: 2px solid #e0a000; background: #fffaf0; }
+.rv-line.skip { opacity: 0.6; }
+.rv-cwrap { height: 100%; aspect-ratio: 1; flex: none; }
+.rv-line .review-canvas { width: 100%; height: 100%; }
+.rv-info { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 8px; justify-content: center; }
+.rv-top { display: flex; align-items: center; gap: 12px; }
+.rv-top .rv-val { flex: none; font-size: 40px; font-weight: 800; line-height: 1; }
+.rv-src { font-size: 15px; color: #555; }
+.rv-alts { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; }
+.rv-why { font-size: 16px; font-weight: 600; color: #8a6000; }
+.rv-alt { min-width: 84px; font-size: 24px; font-weight: 800; padding: 10px 14px; }
+.rv-acts { display: flex; gap: 8px; flex-wrap: wrap; }
+.rv-info .rv-picker { gap: 6px; }
+.rv-info .rv-nums { grid-template-columns: repeat(10, 1fr); }
+.rv-info .rv-num { padding: 8px 0; font-size: 18px; }
+.wait-banner { background: #fff8e1; }
+.review-dialog .rv-ok { min-width: 200px; font-size: 20px; }
