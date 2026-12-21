@@ -13,6 +13,12 @@ import { applyH } from './vision.js';
 
 export const PRINT_SIZE = 128; // Breite des Abdrucks in Pixeln
 export const PRINT_MARGIN = 10; // so weit (Abdruck-Pixel) wird in jede Richtung gesucht
+// Version 55: Der Abdruck wird zusätzlich in TILES x TILES Kacheln verglichen. Steht jemand
+// vor dem Board oder stecken Darts, ändern sich nur einige Kacheln; wurde das Handy bewegt,
+// fast alle. Erst wenn mindestens MOVED_SHARE der Kacheln nicht mehr passen, gilt es als bewegt.
+export const TILES = 4;
+export const TILE_OK = 0.5; // Kachel passt noch, wenn ihre Korrelation darüber liegt
+export const MOVED_SHARE = 0.7;
 
 /**
  * Bildausschnitt rund ums Board (Radius in mm) in Videopixeln, plus Rand für
@@ -63,6 +69,32 @@ function ncc(a, b, w, h, dx, dy, m) {
   return den > 0 ? cov / den : 0;
 }
 
+/** Anteil der Kacheln (mit Kanten im Abdruck), die ohne Verschiebung nicht mehr passen. */
+export function changedShare(a, b, w, h, m = PRINT_MARGIN, n = TILES) {
+  const iw = w - 2 * m, ih = h - 2 * m;
+  if (iw < n || ih < n) return 1;
+  let bad = 0, all = 0;
+  for (let ty = 0; ty < n; ty++) {
+    for (let tx = 0; tx < n; tx++) {
+      const x0 = m + Math.floor((tx * iw) / n), x1 = m + Math.floor(((tx + 1) * iw) / n);
+      const y0 = m + Math.floor((ty * ih) / n), y1 = m + Math.floor(((ty + 1) * ih) / n);
+      let sa = 0, sb = 0, saa = 0, sbb = 0, sab = 0, k = 0;
+      for (let y = y0; y < y1; y++) {
+        for (let x = x0; x < x1; x++) {
+          const va = a[y * w + x], vb = b[y * w + x];
+          sa += va; sb += vb; saa += va * va; sbb += vb * vb; sab += va * vb; k++;
+        }
+      }
+      const va = saa - (sa * sa) / k, vb = sbb - (sb * sb) / k;
+      if (va / k < 1) continue; // Kachel ohne Kanten (glatte Wand): sagt nichts
+      all++;
+      const c = vb > 0 ? (sab - (sa * sb) / k) / Math.sqrt(va * vb) : 0;
+      if (c < TILE_OK) bad++;
+    }
+  }
+  return all ? bad / all : 1;
+}
+
 /**
  * Wo liegt der Abdruck ref im neuen Kantenbild cur (beide w x h)?
  * Ergebnis: { dx, dy, best, still } – Verschiebung in Abdruck-Pixeln, beste
@@ -87,7 +119,7 @@ export function matchShift(ref, cur, w, h, m = PRINT_MARGIN) {
       if (c > best) { best = c; bx = dx; by = dy; }
     }
   }
-  return { dx: bx, dy: by, best, still };
+  return { dx: bx, dy: by, best, still, changed: changedShare(ref, cur, w, h, mm) };
 }
 
 /**
@@ -95,6 +127,9 @@ export function matchShift(ref, cur, w, h, m = PRINT_MARGIN) {
  * unbekannt = passt nirgends gut (verdreht, verdeckt, ganz woanders).
  */
 export function hasMoved(m) {
-  if (m.still < 0.55) return true;
-  return Math.hypot(m.dx, m.dy) >= 2 && m.best - m.still > 0.05;
+  const changed = m.changed ?? 1;
+  // Verschoben: Abdruck passt woanders deutlich besser und das Bild hat sich großflächig geändert.
+  if (Math.hypot(m.dx, m.dy) >= 2 && m.best - m.still > 0.05 && changed >= MOVED_SHARE / 2) return true;
+  // Passt nirgends gut: nur bewegt, wenn fast alle Kacheln anders aussehen (sonst verdeckt).
+  return m.still < 0.55 && changed >= MOVED_SHARE;
 }
