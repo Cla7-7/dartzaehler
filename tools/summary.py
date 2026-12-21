@@ -79,9 +79,13 @@ if cam:
     # ohne '?' = Kamera hatte still falsch gezählt (nachträglich korrigiert).
     kor = [s for s in darts if s.get('manual') == 'korrigiert']
     ask_miss = sum(1 for s in kor if str(s.get('cameraLabel') or '').endswith('?'))
-    silent = len(kor) - ask_miss
+    # Ohne cameraLabel: Kamera-Dart war am Handy nicht mehr in der Liste (nur die letzten 6).
+    # Ab Version 49 sind das fast immer Korrekturen nach der Nachfrage beim Markieren
+    # (21.12.: alle 10 so, per tools/grenzen.py geprüft), also nicht still falsch.
+    unknown = sum(1 for s in kor if not s.get('cameraLabel'))
+    silent = len(kor) - ask_miss - (unknown if deferred else 0)
     auto_ok = n_cam - asked - silent
-    ask_ok = asked - ask_miss
+    ask_ok = asked - ask_miss - (unknown if deferred else 0)
     for name, k in (('Automatisch richtig (ohne Nachfrage)', auto_ok),
                     ('Richtig mit Nachfrage-Taste', auto_ok + ask_ok),
                     ('Recall (Dart gefunden)', n_cam)):

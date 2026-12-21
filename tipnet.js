@@ -14,13 +14,21 @@ export const TIP_FILE = 'tip640-n3s.onnx';
 const base = new URL('./', import.meta.url).href;
 let loading = null;
 
+/**
+ * Wie viele Kerne ONNX Runtime nutzen darf (Version 53). Mehrere nur mit
+ * Cross-Origin-Isolation (liefert der Service Worker für camera.html), sonst 1 wie bisher.
+ */
+export function ortThreads(isolated = globalThis.crossOriginIsolated === true, cores = globalThis.navigator?.hardwareConcurrency || 1) {
+  return isolated ? Math.max(1, Math.min(4, cores)) : 1;
+}
+
 /** ONNX Runtime und das Netz laden (nur einmal, danach aus dem Offline-Cache). */
 export function loadTipNet() {
   if (loading) return loading;
   loading = (async () => {
     const ort = await import('./vendor/ort/ort.wasm.min.mjs');
     ort.env.wasm.wasmPaths = `${base}vendor/ort/`;
-    ort.env.wasm.numThreads = 1; // GitHub Pages: keine Cross-Origin-Isolation
+    ort.env.wasm.numThreads = ortThreads();
     const session = await ort.InferenceSession.create(`${base}models/${TIP_FILE}`, {
       executionProviders: ['wasm'], graphOptimizationLevel: 'all',
     });

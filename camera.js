@@ -19,8 +19,8 @@ import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';
 import { zoomFactorFor, boardCrop, placementHints } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
-import { loadTipNet, findTipNet, allTipsNet, setBoardSize } from './tipnet.js';
-import { pickChoices } from './ask.js';
+import { loadTipNet, findTipNet, allTipsNet, setBoardSize, ortThreads } from './tipnet.js';
+import { pickChoices, sureEnough } from './ask.js';
 import { VisitGuard, looksEmpty, OLD_SPOT_PX } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -986,7 +986,7 @@ async function handleEventNow(ev) {
       if (i === 0 && t && !compact && !waiting && t.score >= NET_SURE) {
         const p = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
         const o = scoreOptions(r.cal.toBoard, p.x, p.y, TIP_PX_NET * vscale * r.scale);
-        if (o.length < 2 || o[1].share < ALT_MIN_SHARE / 2) break;
+        if (o.length < 2 || o[1].share < ALT_MIN_SHARE / 2 || sureEnough(t.score, o[1].share)) break;
       }
     }
     if (compact && found.length < 2) { console.debug('[Kamera] kurzer Fleck ohne Spitze verworfen'); return; }
@@ -1018,7 +1018,7 @@ async function handleEventNow(ev) {
   // Netz nur knapp sicher: wie ohne Netz behandeln und nachfragen.
   const weak = method === 'bild' || netScore < NET_WEAK;
   if (weak && s.net === 'bereit') { if (sc.seg !== 0) { why = 'unsicher'; alt = pickChoices(opts, why); } }
-  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE) { why = 'draht'; alt = pickChoices(opts, why); }
+  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE && !sureEnough(netScore, opts[1].share)) { why = 'draht'; alt = pickChoices(opts, why); }
   const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b, method };
   if (alt) hit.label += '?';
   console.debug('[Kamera] Spitze per', method, hit.label, JSON.stringify({
@@ -1033,7 +1033,7 @@ async function handleEventNow(ev) {
   const netMs = method === 'ki' ? Math.round(performance.now() - netT0) : 0;
   // Für die Auswertung (Version 51): Netz-Sicherheit, Bilder mit Fund und Anteil des
   // zweitbesten Felds. Daraus lassen sich die Nachfrage-Grenzen fürs große Netz einstellen.
-  const q = { s: +netScore.toFixed(2), n: found.length, a: +(opts[1]?.share || 0).toFixed(2) };
+  const q = { s: +netScore.toFixed(2), n: found.length, a: +(opts[1]?.share || 0).toFixed(2), t: ortThreads() }; // t: Kerne fürs Netz (Version 53)
   send({ type: 'dart', seg: sc.seg, mult: sc.mult, x: b.x, y: b.y, id: hit.id, q, ...(alt ? { alt, why } : {}), ...(netMs ? { netMs } : {}) });
   flashHit(hit.label === '–' ? 'Daneben' : hit.label);
   renderHits();
@@ -1304,3 +1304,20 @@ function captureSample(ev, hit) {
 }
 
 showVersion(versionOf(import.meta.url), { dark: true });
+
+// Version 53: Der Service Worker liefert diese Seite mit Cross-Origin-Isolation aus, damit
+// das Netz mehrere Kerne nutzt. Beim ersten Mal steuert er die Seite noch nicht: dann einmal
+// neu laden (nur einmal pro Tab, falls Safari die Isolation trotzdem nicht gewährt).
+if ('serviceWorker' in navigator && !self.crossOriginIsolated) {
+  const reloadOnce = () => {
+    if (self.crossOriginIsolated || sessionStorage.getItem('dz-isolate')) return;
+    sessionStorage.setItem('dz-isolate', '1');
+    location.reload();
+  };
+  navigator.serviceWorker.addEventListener('controllerchange', reloadOnce, { once: true });
+  // Erst nachsehen, ob eine neuere Version wartet; sonst steuert schon der aktuelle Service Worker.
+  navigator.serviceWorker.register('sw.js')
+    .then((reg) => reg.update().then(() => reg))
+    .then((reg) => { if (navigator.serviceWorker.controller && !reg.installing && !reg.waiting) reloadOnce(); })
+    .catch(() => {});
+}

@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v52';
+const VERSION = 'dz-v53';
 const FILES = [
   './', './index.html', './start.html', './version.js', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
   './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './drift.js', './tipnet.js', './ask.js', './turn.js', './pair.js', './visit.js', './speech.js', './sounds.js', './recorder.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
@@ -24,6 +24,19 @@ self.addEventListener('activate', (e) => {
   );
 });
 
+// Version 53: Die Kamera-Seite bekommt Cross-Origin-Isolation (GitHub Pages kann keine
+// eigenen Header setzen). Nur dann darf das KI-Netz mehrere Kerne nutzen (SharedArrayBuffer).
+// Andere Seiten bleiben wie bisher; Unterdateien bekommen die Header immer (schadet nicht,
+// Worker des Netzes brauchen sie).
+const ISOLATE = { 'Cross-Origin-Opener-Policy': 'same-origin', 'Cross-Origin-Embedder-Policy': 'require-corp' };
+function isolate(req, res) {
+  if (!res || res.type === 'opaque' || !res.status) return res;
+  if (req.mode === 'navigate' && !/\/camera\.html$/.test(new URL(req.url).pathname)) return res;
+  const headers = new Headers(res.headers);
+  for (const [k, v] of Object.entries(ISOLATE)) headers.set(k, v);
+  return new Response(res.body, { status: res.status, statusText: res.statusText, headers });
+}
+
 // Erst Netz (damit Updates ankommen), ohne Netz aus dem Cache.
 self.addEventListener('fetch', (e) => {
   if (e.request.method !== 'GET' || !e.request.url.startsWith(self.location.origin)) return;
@@ -32,7 +45,8 @@ self.addEventListener('fetch', (e) => {
   if (isBig(e.request.url)) {
     // Große Dateien: erst Cache, sonst einmal laden und merken.
     e.respondWith(caches.open(BIG_VERSION).then((c) => c.match(e.request, { ignoreSearch: true }).then((hit) => hit
-      || fetch(e.request).then((res) => { if (res.ok) c.put(e.request, res.clone()); return res; }))));
+      || fetch(e.request).then((res) => { if (res.ok) c.put(e.request, res.clone()); return res; })))
+      .then((res) => isolate(e.request, res)));
     return;
   }
   e.respondWith(
@@ -43,6 +57,7 @@ self.addEventListener('fetch', (e) => {
         caches.open(VERSION).then((c) => c.put(e.request, copy));
         return res;
       })
-      .catch(() => caches.match(e.request, { ignoreSearch: true })),
+      .catch(() => caches.match(e.request, { ignoreSearch: true }))
+      .then((res) => isolate(e.request, res)),
   );
 });

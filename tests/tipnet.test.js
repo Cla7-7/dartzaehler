@@ -97,3 +97,11 @@ test('Spitzen-Netz: die geladene Datei liegt im Repo und steht in models/README.
   assert.ok(fs.existsSync(new URL(TIP_FILE, dir)), TIP_FILE);
   assert.ok(fs.readFileSync(new URL('README.md', dir), 'utf8').includes(TIP_FILE));
 });
+
+test('Mehrere Kerne nur mit Cross-Origin-Isolation (Version 53)', async () => {
+  const { ortThreads } = await import('../tipnet.js');
+  assert.equal(ortThreads(false, 6), 1);
+  assert.equal(ortThreads(true, 6), 4);
+  assert.equal(ortThreads(true, 2), 2);
+  assert.equal(ortThreads(true, 0), 1);
+});

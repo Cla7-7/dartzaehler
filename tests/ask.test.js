@@ -68,3 +68,10 @@ test('Nachfrage: drittes Feld nur, wenn es genug Anteil hat oder unsicher', asyn
   assert.deepEqual(pickChoices(weak, 'unsicher').map((d) => d.seg), [20, 1, 5]);
   assert.deepEqual(pickChoices([], 'draht'), []);
 });
+
+test('Großes Netz: ab 0,45 und Nachbarfeld unter 30 % keine Nachfrage (Version 53)', async () => {
+  const { sureEnough } = await import('../ask.js');
+  assert.equal(sureEnough(0.45, 0.29), true);
+  assert.equal(sureEnough(0.44, 0.1), false); // Netz zu unsicher
+  assert.equal(sureEnough(0.6, 0.3), false); // Nachbarfeld zu groß
+});
