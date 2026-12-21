@@ -20,7 +20,7 @@ import { autoCalibrate } from './autocalib-run.js';
 import { zoomFactorFor, boardCrop, placementHints } from './autocalib.js';
 import { printRegion, edges, matchShift, hasMoved } from './drift.js';
 import { loadTipNet, findTipNet, allTipsNet, setBoardSize, ortThreads } from './tipnet.js';
-import { pickChoices, sureEnough } from './ask.js';
+import { pickChoices, sureEnough, oneFrameOk } from './ask.js';
 import { VisitGuard, looksEmpty, OLD_SPOT_PX } from './visit.js';
 
 const $ = (id) => document.getElementById(id);
@@ -254,6 +254,8 @@ async function startCamera() {
 // Zählen und die Kamera kalibriert sich neu, sobald sie wieder ruhig steht.
 
 let driftTimer = null;
+const DRIFT_CONFIRM = 3; // so oft hintereinander „bewegt“, bevor neu kalibriert wird
+const DRIFT_RECHECK_MS = 3000;
 const printCanvas = document.createElement('canvas');
 
 /** Kantenbild des Board-Ausschnitts aus dem aktuellen Videobild. */
@@ -276,11 +278,12 @@ function checkDrift() {
   if (!r?.print || r.paused || video.readyState < 2) return;
   const p = r.print;
   const m = matchShift(p.ref, grabPrint(p.region), p.region.sw, p.region.sh);
-  console.debug('[Kamera] Lage', m.dx, m.dy, m.best.toFixed(2), m.still.toFixed(2));
+  console.debug('[Kamera] Lage', m.dx, m.dy, m.best.toFixed(2), m.still.toFixed(2), m.changed.toFixed(2));
   if (!hasMoved(m)) { p.moved = 0; return; }
-  // Zweimal hintereinander bestätigen (z. B. steht gerade jemand vor dem Board).
+  // Mehrmals hintereinander bestätigen (z. B. steht gerade jemand vor dem Board und zieht).
+  // Version 55: 3 statt 2 Prüfungen über ca. 6 s statt 2 s, Fehlalarme bis 21x pro Spiel.
   p.moved++;
-  if (p.moved < 2) { scheduleDrift(2000); return; }
+  if (p.moved < DRIFT_CONFIRM) { scheduleDrift(DRIFT_RECHECK_MS); return; }
   recalibrateInRun();
 }
 
@@ -946,7 +949,7 @@ async function handleEventNow(ev) {
   if (ev.type === 'reset') {
     s.hits = [];
     renderHits();
-    scheduleDrift(800); // große Änderung: vielleicht wurde das Handy bewegt
+    scheduleDrift(2500); // große Änderung: vielleicht wurde das Handy bewegt (erst prüfen, wenn der Werfer weg ist)
     return;
   }
   if (r.paused) return; // Handy wurde bewegt, Kalibrierung stimmt nicht mehr
@@ -982,11 +985,13 @@ async function handleEventNow(ev) {
       if (i) await new Promise((ok) => setTimeout(ok, 60));
       const t = await findTipNet(video, vt.x, vt.y, radius, compact ? COMPACT_MIN_SCORE : 0.2, known, KNOWN_PX * vscale, cone, before, BEFORE_PX * vscale).catch(() => null);
       if (t) found.push(t);
-      // Schnell ansagen: Netz sicher und weit weg vom Draht -> ein Bild reicht.
-      if (i === 0 && t && !compact && !waiting && t.score >= NET_SURE) {
+      // Schnell ansagen: Netz sehr sicher und weit weg vom Draht -> ein Bild reicht
+      // (Version 55 strenger, siehe oneFrameOk in ask.js).
+      if (i === 0 && t && !compact && !waiting) {
         const p = { x: (t.x - r.crop.x0) * r.scale, y: (t.y - r.crop.y0) * r.scale };
         const o = scoreOptions(r.cal.toBoard, p.x, p.y, TIP_PX_NET * vscale * r.scale);
-        if (o.length < 2 || o[1].share < ALT_MIN_SHARE / 2 || sureEnough(t.score, o[1].share)) break;
+        const bp = applyH(r.cal.toBoard, p.x, p.y);
+        if (oneFrameOk(t.score, o[1]?.share || 0, scoreAt(bp.x, bp.y).seg)) break;
       }
     }
     if (compact && found.length < 2) { console.debug('[Kamera] kurzer Fleck ohne Spitze verworfen'); return; }
@@ -1018,7 +1023,7 @@ async function handleEventNow(ev) {
   // Netz nur knapp sicher: wie ohne Netz behandeln und nachfragen.
   const weak = method === 'bild' || netScore < NET_WEAK;
   if (weak && s.net === 'bereit') { if (sc.seg !== 0) { why = 'unsicher'; alt = pickChoices(opts, why); } }
-  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE && !sureEnough(netScore, opts[1].share)) { why = 'draht'; alt = pickChoices(opts, why); }
+  else if (opts.length > 1 && opts[1].share >= ALT_MIN_SHARE && !sureEnough(netScore, opts[1].share, found.length)) { why = 'draht'; alt = pickChoices(opts, why); }
   const hit = { ...sc, label: dartLabel(sc), tip: ev.tip, id: `${Date.now()}-${nextId++}`, acked: false, board: b, method };
   if (alt) hit.label += '?';
   console.debug('[Kamera] Spitze per', method, hit.label, JSON.stringify({

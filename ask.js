@@ -10,11 +10,27 @@ import { dartLabel } from './logic.js';
 // Feld weniger als diesen Anteil der Umgebung der Spitze ausmacht, zählt der Dart ohne
 // Nachfrage, und schon nach einem Bild (schnellere Ansage). Nachgerechnet an Fabians
 // 139 Kamera-Darts vom 21.12. (tools/grenzen.py): 12 Nachfragen weniger, keine davon falsch.
+// Version 55: gilt nur, wenn das Netz die Spitze in mindestens 2 Bildern fand (so war die Grenze
+// auch nachgerechnet). Am 21.12. 20:33 zählten zwei Darts nach nur einem Bild still falsch
+// (Netz 0,6 und 0,69: 15 statt 3, 5 statt 12).
 export const NET_FAST = 0.45;
 export const ALT_FAST = 0.3;
-/** Netz sicher genug, dass das Nachbarfeld keine Nachfrage braucht? */
-export function sureEnough(score, share) {
-  return score >= NET_FAST && share < ALT_FAST;
+export const FAST_FRAMES = 2;
+/** Netz sicher genug, dass das Nachbarfeld keine Nachfrage braucht? n = Bilder mit Fund. */
+export function sureEnough(score, share, n = FAST_FRAMES) {
+  return n >= FAST_FRAMES && score >= NET_FAST && share < ALT_FAST;
+}
+
+// Ein-Bild-Schnellweg (schnelle Ansage), ab Version 55 strenger: Netz mindestens NET_ONE
+// (über den beiden still falschen 0,6/0,69), Spitze weit weg vom Draht (zweites Feld unter
+// ONE_ALT), und nie in Feldern, die das Netz oft mit dem Nachbarn verwechselt (5/12, 20/1).
+// Sonst rechnet das Netz weiter bis zu 3 Bilder (ca. 0,3–1,5 s später).
+export const NET_ONE = 0.75;
+export const ONE_ALT = 0.05;
+export const SLOW_SEGS = new Set([5, 12, 20, 1]);
+/** Reicht ein Bild? score = Netz-Sicherheit, share = Anteil zweitbestes Feld, seg = Feld der Spitze. */
+export function oneFrameOk(score, share, seg) {
+  return score >= NET_ONE && share < ONE_ALT && !SLOW_SEGS.has(seg);
 }
 
 /** Reihenfolge-Logik ohne DOM (testbar). */

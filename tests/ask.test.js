@@ -74,4 +74,17 @@ test('Großes Netz: ab 0,45 und Nachbarfeld unter 30 % keine Nachfrage (Version 
   assert.equal(sureEnough(0.45, 0.29), true);
   assert.equal(sureEnough(0.44, 0.1), false); // Netz zu unsicher
   assert.equal(sureEnough(0.6, 0.3), false); // Nachbarfeld zu groß
+  assert.equal(sureEnough(0.69, 0.1, 1), false); // Version 55: nur ein Bild mit Fund
+  assert.equal(sureEnough(0.69, 0.1, 2), true);
+});
+
+test('Ein-Bild-Schnellweg strenger (Version 55)', async () => {
+  const { oneFrameOk } = await import('../ask.js');
+  // Die beiden still falschen Darts vom 21.12. 20:33 (Netz 0,6 und 0,69 nach einem Bild).
+  assert.equal(oneFrameOk(0.6, 0.0, 15), false);
+  assert.equal(oneFrameOk(0.69, 0.0, 5), false);
+  assert.equal(oneFrameOk(0.9, 0.0, 5), false); // 5/12 immer mindestens 2 Bilder
+  assert.equal(oneFrameOk(0.9, 0.0, 20), false); // 20/1 ebenso
+  assert.equal(oneFrameOk(0.9, 0.06, 19), false); // zu nah am Draht
+  assert.equal(oneFrameOk(0.8, 0.02, 19), true);
 });
