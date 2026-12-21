@@ -283,12 +283,12 @@ export class Reviewer {
     const canSet = !!(r.loc && this.relabel);
     const label = rowLabel(r);
     const mark = r.skip ? null : fieldAtTip(r.item.calib, r.tip);
-    const offer = canSet && mark && dartLabel(mark) !== label;
+    const offer = mark && dartLabel(mark) !== label; // jeder Dart, auch ohne Aufnahme im Spiel
     const alt = canSet && Array.isArray(r.loc.alt) ? r.loc.alt : null;
     const v = this.viewOf(r);
     line.className = `rv-line${alt ? ' asked' : ''}${r.skip ? ' skip' : ''}`;
     const info = line.querySelector('.rv-info');
-    if (canSet && this.picking === i) {
+    if (this.picking === i) {
       info.innerHTML = pickerHTML(this.pickMult, true);
     } else {
       info.innerHTML = `
@@ -301,7 +301,7 @@ export class Reviewer {
           ${alt.map((d) => `<button class="btn rv-alt${dartLabel(d) === label ? ' primary' : ''}" data-rv-set="${d.seg},${d.mult}">${esc(dartLabel(d))}</button>`).join('')}</div>` : ''}
         <div class="rv-acts">
           ${offer ? `<button class="btn small primary" data-rv-set="${mark.seg},${mark.mult}">Markierung liegt in ${esc(dartLabel(mark))}: ändern</button>` : ''}
-          ${canSet && !r.skip ? '<button class="btn small" data-rv="pick">Zahl ändern</button>' : ''}
+          ${!r.skip ? '<button class="btn small" data-rv="pick">Zahl ändern</button>' : ''}
           ${this.group.pic && r.own.crop ? `<button class="btn small" data-rv="board">${r.mode === 'board' ? 'Ausschnitt' : 'Ganzes Board'}</button>` : ''}
           ${r.view.z > 1.01 ? '<button class="btn small" data-rv="unzoom">Ganz zeigen</button>' : ''}
           <button class="btn small${r.skip ? ' primary' : ''}" data-rv="nodart">${r.skip ? 'Doch ein Dart' : 'Kein Dart'}</button>
@@ -368,11 +368,18 @@ export class Reviewer {
   /** Zahl eines Darts im Spiel ändern (falsch vorgeschlagenes Feld oder Nachfrage). */
   setValue(i, dart) {
     const r = this.group?.rows[i];
-    if (!r?.loc || !this.relabel) return;
+    if (!r) return;
     const from = rowLabel(r);
-    const label = this.relabel(r.item, dart);
-    if (!label) return;
-    r.loc = { ...r.loc, label };
+    let label;
+    if (r.loc && this.relabel) {
+      label = this.relabel(r.item, dart);
+      if (!label) return;
+      r.loc = { ...r.loc, label };
+    } else {
+      // Dart gehört zu keiner Aufnahme (z. B. Kamera nur fürs Training): Zahl nur fürs Trainingsbild.
+      label = dartLabel(dart);
+      r.fix = label;
+    }
     if (from !== label) r.relabel = { from: r.relabel?.from || from, to: label };
     if (this.picking === i) this.picking = -1;
     this.refreshRow(i);
@@ -415,7 +422,7 @@ function esc(s) {
 
 /** Geworfene Zahl, wie sie im Spiel zählt (sonst der Vorschlag). */
 export function rowLabel(r) {
-  return r?.loc?.label || r?.item.guessLabel || '?';
+  return r?.loc?.label || r?.fix || r?.item.guessLabel || '?';
 }
 
 /** Woher der Wert kommt, in Worten. */
@@ -424,6 +431,7 @@ export function rowSource(r) {
   if (it.manual === 'übersehen') return 'von Hand eingetragen (Kamera hat ihn verpasst)';
   if (it.manual === 'korrigiert') return `von Hand korrigiert${it.cameraLabel ? ` (Kamera: ${it.cameraLabel})` : ''}`;
   const cam = it.camName || 'Kamera';
+  if (!r.loc) return r.fix ? `${cam} sah ${it.guessLabel}, korrigiert (zählt nicht im Spiel)` : `${cam} hat ihn erkannt (zählt nicht im Spiel)`;
   return r.loc?.label && r.loc.label !== it.guessLabel ? `${cam} sah ${it.guessLabel}, gezählt ${r.loc.label}` : `${cam} hat ihn erkannt`;
 }
 
