@@ -16,3 +16,6 @@ Pfade stehen oben in den Skripten (`/tmp/ex` = entpackte Exporte als `dart-train
 
 Nachtraining 3 (Google Colab, GPU): `nachtraining3.ipynb` mit `n3.py`, Anleitung in `COLAB.md`.
 Vortraining auf offenen Daten (scorelens-rf10), dann Feintuning; YOLO11n und YOLO11s; misst Spitze und Rechenzeit neben `tip640-n2`.
+
+Nachtraining 4 (Colab): `nachtraining4.ipynb` mit `n4.py` (nutzt `n3.py`), Anleitung oben in `COLAB.md`.
+Weitertraining ab n3s in 640 und 960 px, strengere Auswahl (`why_skip`), Prüfgruppen alt, v48, v54.
