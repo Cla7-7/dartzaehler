@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { printRegion, edges, matchShift, hasMoved } from '../drift.js';
-import { W, H, camera, renderBoard, drawDart } from './synth.js';
+import { W, H, camera, renderBoard, drawDart, drawHand } from './synth.js';
 
 /** Graubild -> RGBA und den Abdruck-Ausschnitt daraus (einfaches Verkleinern). */
 function print(gray, region) {
@@ -57,4 +57,32 @@ test('Lage: ganz anderes Bild (Handy in der Hand) wird erkannt', () => {
   const wall = new Float32Array(W * H).fill(120);
   const m = matchShift(ref, print(wall, region), region.sw, region.sh);
   assert.ok(hasMoved(m));
+});
+
+test('Lage: jemand vor dem Board (Teil verdeckt) ist kein Bewegen (Version 55)', () => {
+  // Board liegt etwa bei x 118–392, y 48–318; Arm/Körper verdeckt bis zur Hälfte.
+  // Die letzten beiden lösten bis Version 54 „Kamera wurde bewegt“ aus.
+  for (const [cx, cy, r] of [[255, 183, 80], [330, 250, 100], [180, 100, 150], [150, 183, 150]]) {
+    const img = Float32Array.from(board);
+    drawHand(img, cx, cy, r);
+    drawDart(img, { x: 250, y: 120 }, { x: 0.3, y: 0.95 }, 60);
+    const m = matchShift(ref, print(img, region), region.sw, region.sh);
+    assert.ok(!hasMoved(m), `${cx},${cy},${r}: ${JSON.stringify(m)}`);
+  }
+});
+
+test('Lage: verdrehtes Handy wird trotz Kacheln erkannt (Version 55)', () => {
+  const turned = renderBoard(camera([
+    { x: 300, y: 60 }, { x: 380, y: 230 }, { x: 210, y: 310 }, { x: 125, y: 140 },
+  ]));
+  const m = matchShift(ref, print(turned, region), region.sw, region.sh);
+  assert.ok(hasMoved(m), JSON.stringify(m));
+});
+
+test('Lage: leicht verdrehtes Handy (ca. 2 % des Boards) wird erkannt (Version 55)', () => {
+  const turned = renderBoard(camera([
+    { x: 270, y: 49 }, { x: 391, y: 190 }, { x: 242, y: 317 }, { x: 119, y: 168 },
+  ]));
+  const m = matchShift(ref, print(turned, region), region.sw, region.sh);
+  assert.ok(hasMoved(m), JSON.stringify(m));
 });
