@@ -1,3 +1,23 @@
+# Nachtraining 4 in Google Colab – Anleitung
+
+Dauer: ca. 1–1,5 Stunden Rechnen. Kosten: keine (Colab-Gratis-GPU). Wie Nachtraining 3, nur Schritt 1 und 2 sind anders.
+
+1. **Neue Exporte ins Drive:** drive.google.com → „Meine Ablage“ → „Dart Training“ öffnen und alle Export-ZIPs aus
+   „Dart Training/ausgewertet“ auf dem Mac hineinziehen (mindestens alle ab 19.12. mittags). Doppelte schaden nicht.
+   Den Ordner „nachtraining3“ im Drive nicht löschen: dort liegt das Netz n3s, auf dem Nachtraining 4 aufbaut.
+2. **Notebook öffnen (Chrome):**
+   https://colab.research.google.com/github/cla7-7/dartzaehler/blob/main/tools/nachtraining/nachtraining4.ipynb
+3. **GPU wählen:** „Laufzeit“ → „Laufzeittyp ändern“ → „T4-GPU“ → „Speichern“.
+4. **Starten:** „Laufzeit“ → „Alle ausführen“, Warnung mit „Trotzdem ausführen“ bestätigen, Drive-Zugriff erlauben.
+   Schritt 3 zeigt, wie viele Darts ins Training gehen und wie viele weggelassen werden.
+5. **Warten:** Tab offen, Mac wach. Bei Abbruch „Laufzeit trennen und löschen“, dann wieder „Alle ausführen“.
+6. **Ergebnis hochladen:** aus „Dart Training/nachtraining4/ergebnis“ `kennzahlen.txt`, `tip640-n4s.onnx`, `tip960-n4s.onnx`.
+
+Was neu ist: Start ab n3s statt neuem Vortraining; weggelassen werden gemeldete Probleme, vermutlich nicht markierte
+Bilder (Spitze genau in der Bildmitte) und übertragene Spitzen, bei denen die zweite Kamera selbst ein anderes Feld sah
+(z. B. 5 statt 12). Zurückgehalten zum Messen: wie bisher plus Exporte 21.12. 21:52 und 22:15. Zwei Größen:
+640 px (wie heute) und 960 px (feiner, ca. 2,3x Rechenzeit). Eingebaut wird nur, was am Prüfsatz besser ist als n3s.
+
 # Nachtraining 3 in Google Colab – Anleitung
 
 Dauer: ca. 1–1,5 Stunden Rechnen, davon 5 Minuten zum Einrichten. Kosten: keine (Colab-Gratis-GPU).
