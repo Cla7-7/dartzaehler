@@ -7,6 +7,7 @@ import {
   warpForOrientation, argmax, applyOrientation, calibPointsFrom, refineRegion, searchTiles,
 } from './autocalib.js';
 import { invertH } from './vision.js';
+import { ortThreads } from './tipnet.js';
 
 const base = new URL('./', import.meta.url).href;
 let loading = null;
@@ -17,8 +18,8 @@ function load() {
   loading = (async () => {
     const ort = await import('./vendor/ort/ort.wasm.min.mjs');
     ort.env.wasm.wasmPaths = `${base}vendor/ort/`;
-    // Mehrere Threads gehen auf GitHub Pages nicht (fehlende Cross-Origin-Isolation).
-    ort.env.wasm.numThreads = 1;
+    // Mehrere Kerne nur mit Cross-Origin-Isolation (Service Worker, Version 53), sonst 1.
+    ort.env.wasm.numThreads = ortThreads();
     const opts = { executionProviders: ['wasm'], graphOptimizationLevel: 'all' };
     const crossings = await ort.InferenceSession.create(`${base}models/crossings.onnx`, opts);
     const orientation = await ort.InferenceSession.create(`${base}models/orientation.onnx`, opts);

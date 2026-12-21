@@ -6,6 +6,17 @@
 
 import { dartLabel } from './logic.js';
 
+// Großes Netz (tip640-n3s), Version 53: Ab dieser Netz-Sicherheit und solange das zweitbeste
+// Feld weniger als diesen Anteil der Umgebung der Spitze ausmacht, zählt der Dart ohne
+// Nachfrage, und schon nach einem Bild (schnellere Ansage). Nachgerechnet an Fabians
+// 139 Kamera-Darts vom 21.12. (tools/grenzen.py): 12 Nachfragen weniger, keine davon falsch.
+export const NET_FAST = 0.45;
+export const ALT_FAST = 0.3;
+/** Netz sicher genug, dass das Nachbarfeld keine Nachfrage braucht? */
+export function sureEnough(score, share) {
+  return score >= NET_FAST && share < ALT_FAST;
+}
+
 /** Reihenfolge-Logik ohne DOM (testbar). */
 export class AskQueue {
   /** apply(item, dart) trägt einen Dart ein; show(item) zeigt die Nachfrage. */
