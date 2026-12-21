@@ -1,6 +1,6 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { locateDart, sampleForTip, toVideo, fromVideo, mapPoint, rowLabel, rowSource } from '../review.js';
+import { Reviewer, locateDart, sampleForTip, toVideo, fromVideo, mapPoint, rowLabel, rowSource } from '../review.js';
 import { replay } from '../logic.js';
 
 const game = (darts) => ({ startScore: 501, doubleOut: true, players: [{ name: 'Fabian' }, { name: 'Gast' }], darts });
@@ -78,4 +78,14 @@ test('startView: Ausschnitt startet vergrößert an der vermuteten Spitze, ohne 
   assert.deepEqual([f.ox, f.oy], [400 - 400 * START_ZOOM, 400 - 400 * START_ZOOM]);
   // Ohne Vorschlag ungezoomt
   assert.deepEqual(startView(view, null), { z: 1, ox: 0, oy: 0 });
+});
+
+test('Zahl ändern geht bei jedem Dart, auch ohne Aufnahme im Spiel', () => {
+  const rv = new Reviewer(() => {});
+  const row = { item: { guessLabel: 'T9', camName: 'Kamera C' }, loc: null };
+  rv.group = { rows: [row] };
+  rv.setValue(0, { seg: 12, mult: 1 });
+  assert.equal(rowLabel(row), '12');
+  assert.deepEqual(row.relabel, { from: 'T9', to: '12' });
+  assert.match(rowSource(row), /zählt nicht im Spiel/);
 });
