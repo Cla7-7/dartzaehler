@@ -13,7 +13,7 @@ import {
 import { dartLabel } from './logic.js';
 import { showVersion, versionOf } from './version.js';
 // Name des Spitzen-Netzes für Trainingsexporte (neues Netz: hier umbenennen).
-const TIP_MODEL = 'tip640-n3s';
+const TIP_MODEL = 'tip640-n4s';
 import { CameraLink } from './link.js';
 import { drawBoard, miniBoardSVG } from './boardview.js';
 import { autoCalibrate } from './autocalib-run.js';

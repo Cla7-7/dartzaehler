@@ -1,6 +1,6 @@
 // Offline-Cache: App-Dateien werden beim ersten Besuch gespeichert.
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
-const VERSION = 'dz-v55';
+const VERSION = 'dz-v56';
 const FILES = [
   './', './index.html', './start.html', './version.js', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
   './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './drift.js', './tipnet.js', './ask.js', './turn.js', './pair.js', './visit.js', './speech.js', './sounds.js', './recorder.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
@@ -9,7 +9,7 @@ const FILES = [
 // Nicht vorab geladen: models/*.onnx und vendor/ort/ (zusammen ca. 32 MB). Die braucht nur
 // die Kamera-Seite fürs automatische Kalibrieren. Sie liegen in einem eigenen Cache, der
 // bei neuen App-Versionen bleibt (bei neuen Netzen BIG_VERSION hochzählen).
-const BIG_VERSION = 'dz-big-3';
+const BIG_VERSION = 'dz-big-4';
 const isBig = (url) => /\/(models|vendor\/ort)\//.test(new URL(url).pathname);
 
 self.addEventListener('install', (e) => {

@@ -14,8 +14,8 @@ Nur ONNX-Dateien (keine Pickle-Dateien) übernehmen. Ausgeführt werden sie mit 
 
 | Datei | Aufgabe | SHA-256 |
 |---|---|---|
-| `tip640-n3s.onnx` | findet Dart-Spitzen, Nachtraining 3 (YOLO11s, 640×640), **in Benutzung** seit Version 50 | `b10aff11082fe85c51da2eb3cc8fb51f23a26a11c460e1cc28760601cf545a72` |
-| `tip640-n2.onnx` | findet Dart-Spitzen, Nachtraining 2 (YOLO11n, 640×640), bis Version 49, Rückfall | `9ab41a5941d098cc1a66f77081b086b67bc1ae78a922dc08294ba785cb6c2934` |
+| `tip640-n4s.onnx` | findet Dart-Spitzen, Nachtraining 4 (YOLO11s, 640×640), **in Benutzung** seit Version 56 | `e3a158f75cd06fb0d19e9bb81811da6ac1bb9b88432659db05868a58db063a42` |
+| `tip640-n3s.onnx` | findet Dart-Spitzen, Nachtraining 3 (YOLO11s, 640×640), Version 50–55, Rückfall | `b10aff11082fe85c51da2eb3cc8fb51f23a26a11c460e1cc28760601cf545a72` |
 | `tip640.onnx` | findet Dart-Spitzen, dartscribe-Original (YOLO11n, 640×640), Vergleichsbasis | `87d1d6e491e70c34380584efa0b9a979315e8412a28f0e76cb2c7a0f71872281` |
 
 `tip640.onnx` ist `darts.onnx` aus demselben dartscribe-Stand (SHA-256 `ddc167227e98365192d8…`), nur mit 640×640 statt 1280×1280
@@ -57,3 +57,9 @@ je CC BY 4.0, Urheber siehe dort), dann 30 Durchgänge mit allen markierten Dart
 Zurückgehalten: Prüfsatz von n2 (135 auswertbare Darts) und Export 19.12. 11:01 (Version 48, 78 Darts).
 Spitze bis 7 mm, beste Spitze: n2 139/213, n3s 148/213. Netz sicher (≥ 0,35): n2 111 Darts (94 richtig), n3s 158 (132 richtig).
 Rechenzeit (ein CPU-Thread): n2 ca. 62 ms, n3s ca. 166 ms pro Bild. Als Werk mit Ultralytics trainiert: AGPL-3.0.
+
+`tip640-n4s.onnx` (Nachtraining 4, 22.12.2026, Google Colab, `tools/nachtraining/nachtraining4.ipynb`): `n3s` mit allen
+markierten Darts bis 21.12. weitertrainiert (1.993 Darts, 20 Durchgänge, 800 offene Bilder gemischt; ohne gemeldete Probleme,
+nicht markierte Bilder und unsichere übertragene Spitzen). Zurückgehalten: alt (140), v48 (72), v54 = Exporte 21.12. 21:52 + 22:15 (190).
+Spitze bis 7 mm, beste Spitze: n3s 300/402 (v54 143/190), n4s 326/402 (v54 159/190), 960er-Variante 323/402 (v54 154/190, 1,8x Rechenzeit, nicht übernommen).
+Sicher ≥ 0,45: n3s 223 (202 richtig, 91 %), n4s 264 (246 richtig, 93 %). Rechenzeit wie n3s. `tip640-n2.onnx` nur noch in der Git-Historie.
