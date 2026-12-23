@@ -145,6 +145,11 @@ a.btn { display: inline-flex; align-items: center; color: inherit; text-decorati
   border-radius: 22px; border: 1px solid var(--border);
   background: var(--panel); font-size: 17px; font-weight: 600;
 }
+.chip[aria-pressed="true"] { background: var(--accent); color: var(--accent-text); border-color: var(--accent); }
+.chip:disabled { opacity: 0.35; }
+.h2h-score { display: flex; align-items: center; justify-content: center; gap: 24px; font-size: 24px; font-weight: 600; }
+.h2h-score b { font-size: 48px; font-variant-numeric: tabular-nums; }
+input[type="date"] { min-height: 48px; font-size: 18px; padding: 0 10px; border: 1px solid var(--border); border-radius: 10px; background: var(--panel); }
 .start-btn { min-height: 64px; font-size: 22px; }
 
 /* ---------- Spielbildschirm ---------- */

@@ -10,6 +10,7 @@ import {
   replayCutThroat, cutThroatStats, isTarget, isDead, TARGETS, profileMpr,
 } from './cricket.js';
 import * as store from './storage.js';
+import { historyEntry, knownPlayers, headToHead, periodRange, playerKey } from './h2h.js';
 import { showVersion, versionOf } from './version.js';
 import { ScorerLink } from './link.js';
 import { Reviewer, locateDart as locateVisit } from './review.js';
@@ -163,6 +164,7 @@ const ui = {
   scoringCam: null, // Kamera, deren Darts ins Spiel gehen (die anderen sammeln nur Trainingsbilder)
   trainCount: null, // gespeicherte Trainingsbeispiele (Trainingsmodus der Kamera)
   trainNew: null, // { total, manual }: seit dem letzten Export dazugekommen
+  h2h: null, // Head-to-Head auf der Spieler-Seite: { a, b, period, mode, from, to }
 };
 
 let game = store.loadGame();
@@ -242,6 +244,17 @@ const isCT = (g) => g && g.mode === 'cutthroat';
 function play(g) {
   return isCT(g) ? replayCutThroat(g) : replay(g);
 }
+
+// Verlauf gibt es erst seit Version 59. Das zuletzt beendete Spiel liegt noch
+// gespeichert und kommt einmalig nachträglich hinein (doppelt wird nicht gespeichert).
+(() => {
+  const last = store.loadGame();
+  if (!last || !last.committed || !last.startedAt) return;
+  try {
+    const st = play(last);
+    if (st.finished) store.addHistory(historyEntry(last, st, isCT(last) ? cutThroatStats(st) : gameStats(st)));
+  } catch { /* altes Format: überspringen */ }
+})();
 
 function startGame(players) {
   dropAsks();
@@ -840,8 +853,10 @@ function camWarning() {
 function finishAndCommit() {
   const state = play(game);
   if (state.finished && !game.committed) {
-    if (isCT(game)) store.commitCutThroatStats(cutThroatStats(state));
-    else store.commitGameStats(gameStats(state));
+    const stats = isCT(game) ? cutThroatStats(state) : gameStats(state);
+    if (isCT(game)) store.commitCutThroatStats(stats);
+    else store.commitGameStats(stats);
+    store.addHistory(historyEntry(game, state, stats));
     game.committed = true;
   }
 }
@@ -1430,6 +1445,62 @@ function renderAbort() {
   </div>`;
 }
 
+/** Head-to-Head-Auswahl: anfangs die ersten beiden Spieler des letzten Spiels. */
+function h2hState(players) {
+  if (!ui.h2h) {
+    const last = (store.loadSettings().lastPlayers || []).map(playerKey).filter((k) => players.some((p) => p.key === k));
+    ui.h2h = { a: last[0] || players[0]?.key || null, b: last[1] || players[1]?.key || null, period: 'heute', mode: 'alle', from: '', to: '' };
+  }
+  return ui.h2h;
+}
+
+const H2H_PERIODS = [['heute', 'Heute'], ['7', '7 Tage'], ['30', '30 Tage'], ['alle', 'Alles'], ['eigen', 'Zeitraum']];
+const H2H_MODES = [['alle', 'Alle Spiele'], ['x01', '501/301'], ['cutthroat', 'Cut Throat']];
+
+function renderH2H(profiles) {
+  const history = store.loadHistory();
+  const players = knownPlayers(history, profiles);
+  if (players.length < 2) return '';
+  const h = h2hState(players);
+  const nameOf = (k) => players.find((p) => p.key === k)?.name || '–';
+  const chips = (side) => players.map((p) => `<button class="chip" data-action="h2h-pick" data-side="${side}" data-v="${esc(p.key)}" aria-pressed="${h[side] === p.key}" ${h[side === 'a' ? 'b' : 'a'] === p.key ? 'disabled' : ''}>${esc(p.name)}</button>`).join('');
+  const seg = (list, key) => `<div class="seg" role="group">${list.map(([v, label]) => `<button data-action="h2h-set" data-k="${key}" data-v="${v}" aria-pressed="${h[key] === v}">${label}</button>`).join('')}</div>`;
+  const r = headToHead(history, h.a, h.b, { range: periodRange(h.period, new Date(), h.from, h.to), mode: h.mode });
+  const dateFmt = (t) => new Date(t).toLocaleString('de-DE', { weekday: 'short', day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' });
+  const modeText = (e) => (e.mode === 'cutthroat' ? 'Cut Throat' : `${e.startScore} ${e.doubleOut ? 'DO' : 'SO'}`);
+  const val = (e, i) => (e.mode === 'cutthroat' ? `MPR ${fmt1(e.players[i].mpr || 0)}` : `Ø ${fmt1(e.players[i].avg || 0)}`);
+  const rows = r.list.slice(0, 50).map((g) => `<tr>
+      <td>${esc(dateFmt(g.t))}</td><td>${esc(modeText(g.entry))}</td>
+      <td class="num">${val(g.entry, g.ia)}</td><td class="num">${val(g.entry, g.ib)}</td>
+      <td><strong>${esc(g.winnerName)}</strong>${g.entry.players.length > 2 ? ` <span class="tag">${g.entry.players.length} Spieler</span>` : ''}</td>
+    </tr>`).join('');
+  const avgLine = [
+    r.avgA !== null ? `Ø ${fmt1(r.avgA)} : ${fmt1(r.avgB)}` : '',
+    r.mprA !== null ? `MPR ${fmt1(r.mprA)} : ${fmt1(r.mprB)}` : '',
+    r.others ? `${r.others}× hat ein anderer gewonnen` : '',
+  ].filter(Boolean).join(' · ');
+  const result = !h.a || !h.b
+    ? '<p class="muted" style="margin:0">Wähle zwei Spieler.</p>'
+    : r.games
+      ? `<div class="h2h-score"><span>${esc(nameOf(h.a))}</span><b>${r.winsA} : ${r.winsB}</b><span>${esc(nameOf(h.b))}</span></div>
+        <p class="muted" style="margin:0;text-align:center">${r.games} ${r.games === 1 ? 'Spiel' : 'Spiele'} gegeneinander${avgLine ? ` · ${avgLine}` : ''}</p>
+        <div class="table-wrap"><table>
+          <thead><tr><th>Wann</th><th>Spiel</th><th>${esc(nameOf(h.a))}</th><th>${esc(nameOf(h.b))}</th><th>Sieger</th></tr></thead>
+          <tbody>${rows}</tbody>
+        </table></div>`
+      : '<p class="muted" style="margin:0">Keine gemeinsamen Spiele in diesem Zeitraum.</p>';
+  return `<section class="panel stack">
+      <h2 style="font-size:20px">Head-to-Head</h2>
+      <div class="stack" style="gap:8px"><span class="label">Spieler 1</span><div class="chips">${chips('a')}</div></div>
+      <div class="stack" style="gap:8px"><span class="label">Spieler 2</span><div class="chips">${chips('b')}</div></div>
+      <div class="row">${seg(H2H_PERIODS, 'period')}${seg(H2H_MODES, 'mode')}</div>
+      ${h.period === 'eigen' ? `<div class="row"><label class="label" for="h2h-from">Von</label><input type="date" id="h2h-from" data-h2h="from" value="${esc(h.from)}">
+        <label class="label" for="h2h-to">Bis</label><input type="date" id="h2h-to" data-h2h="to" value="${esc(h.to)}"></div>` : ''}
+      ${result}
+      <p class="muted" style="margin:0;font-size:14px">Gezählt werden beendete Spiele seit Version 59 (abgebrochene nicht), auch mit mehr als zwei Spielern. Ältere Spiele sind nicht gespeichert.</p>
+    </section>`;
+}
+
 function renderPlayers() {
   const profiles = store.loadProfiles();
   const rows = profiles.map((p) => {
@@ -1477,6 +1548,7 @@ function renderPlayers() {
         <tbody>${rows}</tbody>
       </table></div>` : '<p class="muted" style="margin:0">Noch keine Profile angelegt.</p>'}
     </section>
+    ${renderH2H(profiles)}
     <section class="panel stack">
       <h2 style="font-size:20px">Backup</h2>
       <p class="muted" style="margin:0">Alle Daten liegen nur auf diesem iPad. Sichere sie ab und zu als Datei (z. B. in der Dateien-App oder iCloud Drive).</p>
@@ -1518,6 +1590,8 @@ app.addEventListener('click', (e) => {
     case 'start': if (s.players.length) { startGame(s.players); return; } break;
     case 'resume': game = store.loadGame(); ui.screen = 'game'; break;
     case 'goto-players': ui.screen = 'players'; ui.message = null; break;
+    case 'h2h-pick': ui.h2h[el.dataset.side] = el.dataset.v; break;
+    case 'h2h-set': ui.h2h[el.dataset.k] = el.dataset.v; break;
     case 'goto-setup': ui.screen = 'setup'; ui.renameId = null; ui.deleteId = null; break;
 
     // Spiel
@@ -1622,6 +1696,7 @@ app.addEventListener('submit', (e) => {
 });
 
 app.addEventListener('change', async (e) => {
+  if (e.target.dataset.h2h && ui.h2h) { ui.h2h[e.target.dataset.h2h] = e.target.value; render(); return; }
   if (e.target.dataset.input === 'sounds') { loadSoundFiles([...(e.target.files || [])]); return; }
   if (e.target.dataset.input !== 'import') return;
   const file = e.target.files && e.target.files[0];

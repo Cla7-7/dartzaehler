@@ -6,6 +6,8 @@ import { addToCutThroatProfileStats } from './cricket.js';
 const KEY_PROFILES = 'dz.profiles';
 const KEY_GAME = 'dz.game';
 const KEY_SETTINGS = 'dz.settings';
+const KEY_HISTORY = 'dz.history';
+const HISTORY_MAX = 5000; // ca. 200 Byte pro Spiel, also höchstens ~1 MB
 
 function read(key, fallback) {
   try {
@@ -74,6 +76,19 @@ export function commitCutThroatStats(stats) {
   saveProfiles(profiles);
 }
 
+/** Verlauf aller beendeten Spiele (für Head-to-Head), älteste zuerst. */
+export function loadHistory() {
+  const h = read(KEY_HISTORY, []);
+  return Array.isArray(h) ? h : [];
+}
+
+export function addHistory(entry) {
+  const h = loadHistory();
+  if (h.some((e) => e.at === entry.at)) return; // dasselbe Spiel nicht doppelt
+  h.push(entry);
+  write(KEY_HISTORY, h.slice(-HISTORY_MAX));
+}
+
 export function loadGame() {
   return read(KEY_GAME, null);
 }
@@ -97,6 +112,7 @@ export function exportData() {
     version: 1,
     exportedAt: new Date().toISOString(),
     profiles: loadProfiles(),
+    history: loadHistory(),
   }, null, 2);
 }
 
@@ -118,5 +134,12 @@ export function importData(text) {
     .filter((p) => p && typeof p.id === 'string' && typeof p.name === 'string')
     .map((p) => ({ ...p, stats: { ...emptyProfileStats(), ...(p.stats || {}) } }));
   saveProfiles(profiles);
+  // Verlauf: ältere Backups haben keinen, dann bleibt der vorhandene stehen.
+  if (Array.isArray(data.history)) {
+    const seen = new Set(loadHistory().map((e) => e.at));
+    const merged = [...loadHistory(), ...data.history.filter((e) => e && typeof e.at === 'string' && Array.isArray(e.players) && !seen.has(e.at))];
+    merged.sort((x, y) => Date.parse(x.at) - Date.parse(y.at));
+    write(KEY_HISTORY, merged.slice(-HISTORY_MAX));
+  }
   return profiles.length;
 }
