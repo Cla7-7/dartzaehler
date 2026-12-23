@@ -1,6 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { VisitGuard, looksEmpty, OLD_SPOT_PX, BOARD_HITS_MAX } from '../visit.js';
+import { VisitGuard, looksEmpty, OLD_SPOT_PX, BOARD_HITS_MAX, PULL_QUIET_MS, EMPTY_RECHECK_MS } from '../visit.js';
 import { calibrate, boardMask, blur3, DartDetector } from '../vision.js';
 import { W, H, IMAGE_CALIB, camera, rng, renderBoard, drawDart, withNoise, toImagePoint } from './synth.js';
 
@@ -93,4 +93,35 @@ test('Version 51: beim Warten zählt nur ein sicherer neuer Dart weit weg von de
   const close = { x: 230, y: 220 }; // ca. 1,5 OLD_SPOT_PX weg: eher der gezogene Dart
   assert.equal(g.verdict({ tip: close, cv: close, method: 'ki', sure: true }, OLD_SPOT_PX), 'wartet');
   assert.equal(g.verdict({ tip: far, cv: { x: 205, y: 205 }, method: 'ki', sure: true }, OLD_SPOT_PX), 'wartet', 'Bildvergleich an alter Stelle');
+});
+
+test('Version 60: nach der Hand beim Ziehen und Ruhe gilt das Board als leer', () => {
+  const g = new VisitGuard();
+  assert.equal(g.quiet(10000), null, 'ohne Warten nichts');
+  g.setWait(true);
+  g.noteEvent('dart', 1000); // steckender Dart, keine Hand
+  assert.equal(g.quiet(20000), null, 'ohne große Änderung kein Ziehen');
+  g.noteEvent('reset', 21000); // Hand am Board
+  const settle = 21800;
+  assert.equal(g.quiet(settle + PULL_QUIET_MS - 1, settle), null, 'noch nicht lange genug ruhig');
+  assert.equal(g.quiet(settle + PULL_QUIET_MS, settle), 'ziehen');
+  g.empty();
+  assert.equal(g.quiet(99999), null, 'nach dem Leeren nichts mehr');
+  g.setWait(true);
+  assert.equal(g.quiet(99999), null, 'neue Aufnahme: alte Hand zählt nicht');
+});
+
+test('Version 60: beim Warten wird regelmäßig neu geprüft, nicht nur nach Ereignissen', () => {
+  const g = new VisitGuard();
+  g.setWait(true);
+  g.checked(5000);
+  assert.equal(g.check, false);
+  g.quiet(5000 + EMPTY_RECHECK_MS - 1);
+  assert.equal(g.check, false);
+  g.quiet(5000 + EMPTY_RECHECK_MS);
+  assert.equal(g.check, true);
+  g.empty();
+  g.checked(0);
+  g.quiet(50000);
+  assert.equal(g.check, false, 'ohne Warten keine Wiederholung');
 });

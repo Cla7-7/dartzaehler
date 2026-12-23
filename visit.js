@@ -18,23 +18,55 @@ export const EMPTY_FACTOR = 1.5; // Restunterschied zum Board vor der Aufnahme, 
 // zählt deshalb auch beim Warten, wenn das Netz in mehreren Bildern sicher eine
 // neue Spitze findet, die weit weg von allen gezählten Darts liegt.
 export const WAIT_NEW_FAR = 2; // so viele OLD_SPOT_PX (ca. 2 cm) weg von gezählten Darts
+// Version 60: Am 23.12. blieb die Kamera bei 21 von 167 Aufnahmen im Warten hängen
+// (Bildvergleich und Netz meldeten das Board nicht leer, geprüft wurde nur nach
+// einem Ereignis), die ganze nächste Aufnahme fehlte. Darts ziehen geht nicht ohne
+// Hand im Bild (große Änderung). War sie da und ist danach Ruhe, gilt das Board
+// als leer: die Erkennung hat ihr Referenzbild nach der Hand neu gesetzt, ein
+// gezogener Dart hinterlässt dann keinen Fleck mehr. Außerdem wird beim Warten
+// regelmäßig neu geprüft, nicht nur nach einem Ereignis.
+export const PULL_QUIET_MS = 2500; // so lange Ruhe nach der Hand beim Ziehen
+export const EMPTY_RECHECK_MS = 3000; // beim Warten so oft erneut prüfen
 
 export class VisitGuard {
   constructor() {
     this.wait = false; // Aufnahme fertig, Kamera wartet aufs Ziehen
     this.hits = []; // gezählte Darts seit dem letzten leeren Board: { tip, cv } in Videopixeln
     this.check = false; // beim nächsten ruhigen Bild prüfen, ob das Board leer ist
+    this.pulledAt = 0; // Zeit der letzten großen Änderung (Hand) beim Warten
+    this.checkedAt = 0; // Zeit der letzten Leer-Prüfung
   }
 
   /** Vom iPad: Aufnahme fertig (true) oder weiterzählen (false). */
   setWait(on) {
     this.wait = !!on;
+    this.pulledAt = 0;
     if (this.wait) this.check = true;
   }
 
-  /** Nach einem Ereignis der Erkennung (Ziehen, Dart, ignoriert). */
-  noteEvent(type) {
+  /** Nach einem Ereignis der Erkennung (Ziehen, Dart, ignoriert). now: Zeit in ms. */
+  noteEvent(type, now = 0) {
     if (this.wait || type === 'reset') this.check = true;
+    if (this.wait && type === 'reset') this.pulledAt = now;
+  }
+
+  /** Leer-Prüfung gelaufen (für die regelmäßige Wiederholung beim Warten). */
+  checked(now) {
+    this.check = false;
+    this.checkedAt = now;
+  }
+
+  /**
+   * Ruhiges Bild beim Warten (Version 60): Liefert 'ziehen', wenn nach der Hand
+   * beim Ziehen lange genug Ruhe war (Board gilt als leer). Sonst wird die
+   * Leer-Prüfung alle EMPTY_RECHECK_MS wiederholt. settleUntil: bis dahin
+   * beruhigt sich die Erkennung nach der großen Änderung.
+   */
+  quiet(now, settleUntil = 0) {
+    if (!this.wait) return null;
+    if (this.pulledAt && now >= Math.max(this.pulledAt, settleUntil) + PULL_QUIET_MS) return 'ziehen';
+    if (now - this.checkedAt >= EMPTY_RECHECK_MS) this.check = true;
+    return null;
   }
 
   /** Gezählten Dart merken. */
@@ -68,6 +100,7 @@ export class VisitGuard {
     this.wait = false;
     this.hits = [];
     this.check = false;
+    this.pulledAt = 0;
     return was;
   }
 }
