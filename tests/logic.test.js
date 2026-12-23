@@ -178,6 +178,10 @@ test('Checkout-Vorschläge bei Single-Out', () => {
   assert.equal(checkoutText(1, 3, false), '1');
   assert.equal(checkoutText(121, 3, false), 'T20 T20 1');
   assert.equal(checkoutText(121, 2, false), null);
+  // Singles statt Doppel, wenn genug Darts übrig sind (Fabian, 23.12.).
+  assert.equal(checkoutText(40, 3, false), '20 20');
+  assert.equal(checkoutText(100, 3, false), 'T20 20 20');
+  assert.equal(checkoutText(40, 1, false), 'D20');
   assert.equal(checkoutText(181, 3, false), null);
   // Double-Out-Vorschläge bleiben unverändert.
   assert.equal(checkoutText(20), 'D10');
