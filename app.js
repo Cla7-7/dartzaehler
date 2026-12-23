@@ -1013,7 +1013,7 @@ function renderGame() {
         return `<button class="slot ${ui.editIndex === idx ? 'editing' : ''}" data-action="edit-dart" data-i="${idx}" aria-label="Dart ${k + 1} ändern">${dartLabel(game.darts[idx])}</button>`;
       }).join('');
       const dartsLeft = 3 - vDarts.length;
-      const co = !ct && game.doubleOut && p.rest <= 170 ? checkoutText(p.rest, dartsLeft) : null;
+      const co = !ct && p.rest <= (game.doubleOut ? 170 : 180) ? checkoutText(p.rest, dartsLeft, game.doubleOut) : null;
       body = `<div class="slots">${slots}</div>
         ${co ? `<div class="checkout">Checkout: ${co}</div>` : ''}`;
     } else {

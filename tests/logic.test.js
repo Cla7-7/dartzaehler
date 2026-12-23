@@ -170,3 +170,22 @@ test('Checkout-Vorschläge', () => {
   // Bekannte Bogey-Zahlen haben keinen Weg.
   for (const r of [169, 168, 166, 165, 163, 162, 159]) assert.equal(bestCheckout(r), null);
 });
+
+test('Checkout-Vorschläge bei Single-Out', () => {
+  assert.equal(checkoutText(180, 3, false), 'T20 T20 T20');
+  assert.equal(checkoutText(20, 3, false), '20'); // Single statt D10
+  assert.equal(checkoutText(60, 3, false), 'T20');
+  assert.equal(checkoutText(1, 3, false), '1');
+  assert.equal(checkoutText(121, 3, false), 'T20 T20 1');
+  assert.equal(checkoutText(121, 2, false), null);
+  assert.equal(checkoutText(181, 3, false), null);
+  // Double-Out-Vorschläge bleiben unverändert.
+  assert.equal(checkoutText(20), 'D10');
+  // Jeder Rest bis 180 mit einem echten Weg bekommt einen Vorschlag, der aufgeht.
+  for (let r = 1; r <= 180; r++) {
+    const route = bestCheckout(r, 3, false);
+    if ([179, 178, 176, 175, 173, 172, 169, 166, 163].includes(r)) { assert.equal(route, null, `Rest ${r}`); continue; }
+    assert.ok(route, `Rest ${r}`);
+    assert.equal(route.reduce((a, d) => a + d.seg * d.mult, 0), r, `Rest ${r}`);
+  }
+});
