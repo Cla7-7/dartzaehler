@@ -24,12 +24,36 @@ function setupRank(d) {
   return 13 + (20 - d.seg) * 0.2; // Doppel als Vorbereitung nur notfalls
 }
 
-// Single-Out: letzter Dart beliebig. Single ist das größte Feld, also zuerst,
-// dann Triple (T20 statt D… bei 60), Doppel, Bull zuletzt.
-function lastRankSingle(d) {
-  if (d.mult === 1) return d.seg === 25 ? 2 : 0;
-  if (d.mult === 3) return 4;
-  return d.seg === 25 ? 8 : 5;
+// Single-Out: Jeder Dart darf ausmachen. Ein Single ist das größte Ziel, deshalb
+// lieber ein Dart mehr mit Singles (40 = 20 20) als ein Doppel (D20).
+// Doppel und Bull nur, wenn es mit den übrigen Darts nicht anders geht.
+const SINGLE_DART = 4; // jeder weitere Dart kostet etwas
+function hardSingle(d) {
+  if (d.seg === 25) return d.mult === 2 ? 10 : 3;
+  return [0, 0, 8, 5][d.mult];
+}
+
+function bestSingleOut(rest, dartsLeft) {
+  let best = null;
+  let bestCost = Infinity;
+  const consider = (route) => {
+    const r = route.slice().sort((a, b) => v(b) - v(a)); // T20 vorneweg
+    let cost = 0;
+    for (const d of r) cost += SINGLE_DART + hardSingle(d);
+    cost -= v(r[0]) * 0.001; // bei Gleichstand höchster erster Dart
+    if (cost < bestCost) { bestCost = cost; best = r; }
+  };
+  for (const a of ALL) {
+    if (v(a) === rest) consider([a]);
+    if (dartsLeft < 2) continue;
+    for (const b of ALL) {
+      const r = rest - v(a) - v(b);
+      if (r === 0) consider([a, b]);
+      if (dartsLeft < 3 || r < 1 || r > 60) continue;
+      for (const c of ALL) if (v(c) === r) consider([a, b, c]);
+    }
+  }
+  return best;
 }
 
 const v = (d) => d.seg * d.mult;
@@ -44,23 +68,23 @@ export function bestCheckout(rest, dartsLeft = 3, doubleOut = true) {
   const consider = (route) => {
     const last = route[route.length - 1];
     // Erster Dart zählt am stärksten: lieber T20/T19 vorneweg.
-    let cost = route.length * 100 + (doubleOut ? doubleRank(last) : lastRankSingle(last)) * 3;
+    let cost = route.length * 100 + doubleRank(last) * 3;
     if (route.length >= 2) cost += setupRank(route[0]) * 3;
     if (route.length === 3) cost += setupRank(route[1]);
     if (cost < bestCost) { bestCost = cost; best = route; }
   };
-  const LAST = doubleOut ? DOUBLES : ALL;
-  const maxLast = doubleOut ? 50 : 60;
-  if (rest >= (doubleOut ? 2 : 1) && rest <= (doubleOut ? 170 : 180)) {
-    for (const d of LAST) if (v(d) === rest) consider([d]);
+  if (!doubleOut) {
+    best = rest >= 1 && rest <= 180 ? bestSingleOut(rest, dartsLeft) : null;
+  } else if (rest >= 2 && rest <= 170) {
+    for (const d of DOUBLES) if (v(d) === rest) consider([d]);
     if (dartsLeft >= 2) {
-      for (const a of ALL) for (const d of LAST) if (v(a) + v(d) === rest) consider([a, d]);
+      for (const a of ALL) for (const d of DOUBLES) if (v(a) + v(d) === rest) consider([a, d]);
     }
     if (dartsLeft >= 3 && !best) {
       for (const a of ALL) for (const b of ALL) {
         const r = rest - v(a) - v(b);
-        if (r < 1 || r > maxLast) continue;
-        for (const d of LAST) if (v(d) === r) consider([a, b, d]);
+        if (r < 2 || r > 50) continue;
+        for (const d of DOUBLES) if (v(d) === r) consider([a, b, d]);
       }
     }
   }
