@@ -1,4 +1,4 @@
-// Checkout-Vorschläge für Double-Out.
+// Checkout-Vorschläge für Double-Out und Single-Out.
 // Statt einer abgetippten Tabelle werden alle Wege mit bis zu 3 Darts
 // berechnet und nach einer einfachen Bewertung der beste gewählt.
 
@@ -24,33 +24,43 @@ function setupRank(d) {
   return 13 + (20 - d.seg) * 0.2; // Doppel als Vorbereitung nur notfalls
 }
 
+// Single-Out: letzter Dart beliebig. Single ist das größte Feld, also zuerst,
+// dann Triple (T20 statt D… bei 60), Doppel, Bull zuletzt.
+function lastRankSingle(d) {
+  if (d.mult === 1) return d.seg === 25 ? 2 : 0;
+  if (d.mult === 3) return 4;
+  return d.seg === 25 ? 8 : 5;
+}
+
 const v = (d) => d.seg * d.mult;
 const cache = new Map();
 
 /** Bester Weg als Liste von Darts, oder null wenn nicht checkbar. */
-export function bestCheckout(rest, dartsLeft = 3) {
-  const key = rest + ':' + dartsLeft;
+export function bestCheckout(rest, dartsLeft = 3, doubleOut = true) {
+  const key = rest + ':' + dartsLeft + ':' + doubleOut;
   if (cache.has(key)) return cache.get(key);
   let best = null;
   let bestCost = Infinity;
   const consider = (route) => {
     const last = route[route.length - 1];
     // Erster Dart zählt am stärksten: lieber T20/T19 vorneweg.
-    let cost = route.length * 100 + doubleRank(last) * 3;
+    let cost = route.length * 100 + (doubleOut ? doubleRank(last) : lastRankSingle(last)) * 3;
     if (route.length >= 2) cost += setupRank(route[0]) * 3;
     if (route.length === 3) cost += setupRank(route[1]);
     if (cost < bestCost) { bestCost = cost; best = route; }
   };
-  if (rest >= 2 && rest <= 170) {
-    for (const d of DOUBLES) if (v(d) === rest) consider([d]);
+  const LAST = doubleOut ? DOUBLES : ALL;
+  const maxLast = doubleOut ? 50 : 60;
+  if (rest >= (doubleOut ? 2 : 1) && rest <= (doubleOut ? 170 : 180)) {
+    for (const d of LAST) if (v(d) === rest) consider([d]);
     if (dartsLeft >= 2) {
-      for (const a of ALL) for (const d of DOUBLES) if (v(a) + v(d) === rest) consider([a, d]);
+      for (const a of ALL) for (const d of LAST) if (v(a) + v(d) === rest) consider([a, d]);
     }
     if (dartsLeft >= 3 && !best) {
       for (const a of ALL) for (const b of ALL) {
         const r = rest - v(a) - v(b);
-        if (r < 2 || r > 50) continue;
-        for (const d of DOUBLES) if (v(d) === r) consider([a, b, d]);
+        if (r < 1 || r > maxLast) continue;
+        for (const d of LAST) if (v(d) === r) consider([a, b, d]);
       }
     }
   }
@@ -59,7 +69,7 @@ export function bestCheckout(rest, dartsLeft = 3) {
 }
 
 /** Text wie "T20 T11 D14" oder null. */
-export function checkoutText(rest, dartsLeft = 3) {
-  const r = bestCheckout(rest, dartsLeft);
+export function checkoutText(rest, dartsLeft = 3, doubleOut = true) {
+  const r = bestCheckout(rest, dartsLeft, doubleOut);
   return r ? r.map(dartLabel).join(' ') : null;
 }
