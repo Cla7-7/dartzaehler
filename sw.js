@@ -2,7 +2,7 @@
 // Bei jeder neuen Version VERSION hochzählen, damit das iPad die Änderungen lädt.
 const VERSION = 'dz-v60';
 const FILES = [
-  './', './index.html', './start.html', './version.js', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './cricket.js',
+  './', './index.html', './start.html', './version.js', './styles.css', './app.js', './logic.js', './checkout.js', './storage.js', './h2h.js', './cricket.js',
   './link.js', './vision.js', './review.js', './calib.js', './boardview.js', './training.js', './autocalib.js', './autocalib-run.js', './drift.js', './tipnet.js', './ask.js', './turn.js', './pair.js', './visit.js', './speech.js', './sounds.js', './recorder.js', './camera.html', './camera.css', './camera.js', './vendor/peerjs.min.js',
   './manifest.webmanifest', './icons/icon.svg', './icons/icon-192.png', './icons/icon-512.png', './icons/apple-touch-icon.png',
 ];
