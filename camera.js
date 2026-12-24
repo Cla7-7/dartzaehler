@@ -877,12 +877,14 @@ function loop() {
       r.visitStart = Uint8ClampedArray.from(data);
       r.needStart = false;
     }
-    if (ev) guard.noteEvent(ev.type);
+    if (ev) guard.noteEvent(ev.type, t0);
     // Board vor der ersten Aufnahme merken (zum Prüfen, ob es wieder leer ist).
     if (!ev && !r.emptyRef && !r.detector.changing && !guard.wait && t0 > r.detector.settleUntil) r.emptyRef = Float32Array.from(r.blurred);
     if (ev) { r.beforeDirty = true; console.debug('[Kamera]', ev.type, ev.reason || '', ev.tip ? JSON.stringify(ev.tip) : ''); handleEvent(ev); }
     else if (!r.detector.changing) {
-      if (guard.check && !r.paused && t0 > r.detector.settleUntil + 300) checkEmpty(r);
+      // Version 60: nach dem Ziehen (Hand im Bild, danach Ruhe) gilt das Board als leer.
+      if (!r.paused && guard.quiet(t0, r.detector.settleUntil) === 'ziehen') boardEmpty(r, 'ziehen');
+      if (guard.check && !r.paused && t0 > r.detector.settleUntil + 300) checkEmpty(r, t0);
       precomputeBefore(r);
     }
     drawRun();
@@ -1062,13 +1064,14 @@ function setVisitWait(on) {
   sendStatus();
 }
 
-function checkEmpty(r) {
-  guard.check = false;
+function checkEmpty(r, now = performance.now()) {
+  guard.checked(now);
   if (!r.emptyRef || r.emptyRef.length !== r.blurred.length) { if (guard.wait) checkEmptyNet(r); return; }
   const det = r.detector;
   const minDart = Math.max(det.o.minDartPixels, det.o.minDartShare * det.roiCount);
   const d = det.diff(r.blurred, r.emptyRef, true).count;
   if (looksEmpty(d, minDart)) { boardEmpty(r, 'bild'); return; }
+  r.emptyWhy = { bild: +(d / minDart).toFixed(1), netz: r.emptyWhy?.netz ?? null }; // für den Export: warum nicht leer
   if (guard.wait) checkEmptyNet(r);
 }
 
@@ -1079,7 +1082,11 @@ function checkEmptyNet(r) {
   const cx = c.x / r.scale + r.crop.x0, cy = c.y / r.scale + r.crop.y0;
   const vscale = Math.max(video.videoWidth, video.videoHeight) / 1920;
   r.emptyPending = allTipsNet(video, cx, cy, 600 * vscale, BEFORE_MIN_SCORE)
-    .then((tips) => { if (s.run === r && guard.wait && !tips.length) boardEmpty(r, 'ki'); }, () => {})
+    .then((tips) => {
+      if (s.run !== r || !guard.wait) return;
+      if (!tips.length) boardEmpty(r, 'ki');
+      else r.emptyWhy = { ...r.emptyWhy, netz: tips.length };
+    }, () => {})
     .finally(() => { r.emptyPending = null; });
 }
 
@@ -1089,7 +1096,10 @@ function boardEmpty(r, how, ref = true) {
   if (!was) return;
   s.hits = [];
   renderHits();
-  send({ type: 'leer', how });
+  // Version 60: warum die Prüfung vorher scheiterte (Bild: Restunterschied in Dart-Flecken, Netz: gefundene Spitzen).
+  const why = r.emptyWhy;
+  r.emptyWhy = null;
+  send({ type: 'leer', how, ...(why ? { why } : {}) });
   sendStatus();
 }
 

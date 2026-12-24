@@ -712,7 +712,9 @@ function onCameraMessage(msg, reply) {
     // Zählende Kamera sieht das Board leer: alle Kameras zählen wieder.
     if (ui.scoringCam === camId && ui.camWait) {
       setCamWait(false);
-      logCameraEvent('leer', msg.how === 'ki' ? 'KI' : msg.how === 'wurf' ? 'neuer Dart' : 'Bild', camId);
+      const how = { ki: 'KI', wurf: 'neuer Dart', ziehen: 'Ziehen' }[msg.how] || 'Bild';
+      const why = msg.why ? ` (vorher Bild ${msg.why.bild ?? '–'}, Netz ${msg.why.netz ?? '–'})` : '';
+      logCameraEvent('leer', how + why, camId);
       render();
     }
     return;
