@@ -13,6 +13,8 @@ const PREFIX = 'dartzaehler-v1-';
 const CHANNEL = 'dartzaehler-kamera';
 const CODE_KEY = 'dz-kamera-code';
 const OPEN_TIMEOUT_MS = 15000;
+const RETRY_MAX_MS = 30000;
+const SERVER_ERRORS = ['network', 'server-error', 'socket-error', 'disconnected'];
 
 let peerLib = null;
 
@@ -56,6 +58,7 @@ export class ScorerLink {
     this.error = null;
     this.bc = null;
     this.retries = 0;
+    this.retryTimer = null;
     this.localSeen = false;
   }
 
@@ -86,6 +89,7 @@ export class ScorerLink {
 
   openPeer() {
     loadPeer().then((Peer) => {
+      if (this.state === 'aus') return; // inzwischen beendet
       const peer = new Peer(PREFIX + this.code, { debug: 0 });
       this.peer = peer;
       peer.on('open', () => { this.state = 'bereit'; this.retries = 0; this.error = null; this.emit(); });
@@ -97,20 +101,33 @@ export class ScorerLink {
       });
       peer.on('disconnected', () => { if (!peer.destroyed) peer.reconnect(); });
       peer.on('error', (err) => {
-        // Code noch vom letzten Mal belegt: kurz warten und neu versuchen.
-        if (err.type === 'unavailable-id' && this.retries < 6) {
-          this.retries++;
-          peer.destroy();
-          setTimeout(() => this.openPeer(), 3000);
-          return;
-        }
         if (err.type === 'peer-unavailable') return;
-        this.error = ['network', 'server-error', 'socket-error'].includes(err.type)
-          ? 'Vermittlungsserver nicht erreichbar (Internet?)'
-          : `Fehler: ${err.type || err.message}`;
+        if (this.peer !== peer) return;
+        // Code noch belegt (z. B. App nach dem Update doppelt offen) oder Server weg:
+        // nie aufgeben, sondern immer wieder neu versuchen. Anlass: 23.12. abends war
+        // der PeerJS-Server weg, das iPad versuchte es nie wieder.
+        if (err.type === 'unavailable-id') {
+          this.error = this.retries >= 3 ? 'Kopplungscode noch belegt (App doppelt offen?). Ich versuche es weiter.' : null;
+        } else {
+          this.error = SERVER_ERRORS.includes(err.type)
+            ? 'Vermittlungsserver nicht erreichbar (Internet?). Ich versuche es weiter.'
+            : `Fehler: ${err.type || err.message}. Ich versuche es weiter.`;
+        }
+        this.state = 'verbinde';
         this.emit();
+        this.retryPeer();
       });
-    }).catch((e) => { this.error = e.message; this.emit(); });
+    }).catch((e) => { this.error = e.message; this.emit(); this.retryPeer(); });
+  }
+
+  /** Peer wegwerfen und neu anmelden: 3 s, 6 s, 12 s … höchstens 30 s Abstand. */
+  retryPeer() {
+    this.peer?.destroy();
+    this.peer = null;
+    clearTimeout(this.retryTimer);
+    const ms = Math.min(RETRY_MAX_MS, 3000 * 2 ** Math.min(this.retries, 4));
+    this.retries++;
+    this.retryTimer = setTimeout(() => this.openPeer(), ms);
   }
 
   /** Nachricht an alle verbundenen Kameras schicken. Gibt die Anzahl zurück. */
@@ -122,6 +139,8 @@ export class ScorerLink {
   }
 
   stop() {
+    clearTimeout(this.retryTimer);
+    this.retries = 0;
     this.peer?.destroy();
     this.peer = null;
     this.bc?.close();
@@ -165,13 +184,17 @@ export class CameraLink {
     this.emit();
     clearTimeout(this.retryTimer);
     loadPeer().then((Peer) => {
+      // Vom Server getrennt (nicht offen): neu anmelden statt auf „open“ zu warten.
+      if (this.peer && !this.peer.open && this.peer.disconnected) this.peer.destroy();
       if (!this.peer || this.peer.destroyed) {
         this.peer = new Peer({ debug: 0 });
         this.peer.on('error', (err) => {
           if (err.type === 'peer-unavailable') {
             this.error = `Kein Zähler mit Code ${this.code} gefunden. Ist die Kamera-Verbindung auf dem iPad geöffnet?`;
-          } else if (err.type === 'network' || err.type === 'server-error' || err.type === 'socket-error') {
+          } else if (SERVER_ERRORS.includes(err.type)) {
             this.error = 'Vermittlungsserver nicht erreichbar (Internet?). Ich versuche es weiter.';
+            // Abgebrochenen Anschluss wegwerfen, sonst wartet der Neuversuch ewig auf „open“.
+            this.peer?.destroy();
           } else {
             this.error = `Verbindungsfehler: ${err.type || err.message}`;
           }
